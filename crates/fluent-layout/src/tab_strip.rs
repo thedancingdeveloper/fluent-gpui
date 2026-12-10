@@ -447,6 +447,55 @@ mod tests {
         );
     }
 
+    /// A parent that intercepts Escape in the capture phase, as an app
+    /// screen does to close a detail pane.
+    struct CaptureHost {
+        strip: gpui::Entity<TabStrip>,
+        keys: Rc<RefCell<Vec<String>>>,
+    }
+
+    impl Render for CaptureHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let keys = self.keys.clone();
+            div()
+                .id("capture-host")
+                .capture_key_down(move |ev: &KeyDownEvent, _, _| {
+                    keys.borrow_mut().push(ev.keystroke.key.clone());
+                })
+                .child(self.strip.clone())
+        }
+    }
+
+    /// Clicking an inactive tab focuses it, so keys reach ancestors'
+    /// `capture_key_down` (rtbit-fluent: Escape lost after a tab click).
+    #[gpui::test]
+    fn click_on_inactive_tab_focuses_it_and_keys_reach_ancestors(cx: &mut TestAppContext) {
+        let keys = Rc::new(RefCell::new(vec![]));
+        let host_keys = keys.clone();
+        let (host, cx) = open_fluent_test_window(cx, move |_, cx| {
+            let strip = cx.new(|cx| {
+                let mut ts = TabStrip::new(cx);
+                for id in ["a", "b", "c"] {
+                    ts.add_tab(TabItem::new(id).label(id));
+                }
+                ts
+            });
+            CaptureHost {
+                strip,
+                keys: host_keys,
+            }
+        });
+        let ts = host.read_with(cx, |h, _| h.strip.clone());
+        cx.click_selector("tab-2");
+        ts.read_with(cx, |t, _| assert_eq!(t.active, 2));
+        let f = ts.read_with(cx, |t, _| t.focus_handles.clone());
+        let st: Vec<bool> = cx.update(|w, _| f.iter().map(|h| h.is_focused(w)).collect());
+        assert_eq!(st, [false, false, true], "clicked tab is focused");
+        assert_eq!(outer_ring_quads(cx), 0, "mouse focus must not draw a ring");
+        cx.type_keys("escape");
+        assert_eq!(*keys.borrow(), vec!["escape".to_string()]);
+    }
+
     #[gpui::test]
     fn ring_only_for_keyboard_focus(cx: &mut TestAppContext) {
         let log = Rc::new(RefCell::new(vec![]));

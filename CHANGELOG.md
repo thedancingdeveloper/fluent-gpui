@@ -27,6 +27,22 @@ How to add an entry (whoever lands a change writes its entry, in the same change
 - scripts/check-changelog.sh checks the format.
 -->
 
+### Added
+
+- **Data tables and lists.** `DataCell::element` renders custom elements inside table cells while keeping `DataCell::text` for accessibility and sorting; `DataTable::on_row_context_menu` and `DataTable::on_column_resize` expose row right-clicks and column-resize widths; `DataColumn::fill` lets a column flex-grow to fill remaining table width; `DataTable::fill_height` opts a table into filling a definite-height parent even when short or empty; `VirtualList::sizing_behavior` and `VirtualList::infer_height` control intrinsic height sizing.
+- **Application shell.** `fluent_app::workspace` constructs a `Workspace` pre-wired with `TitleBar::from_window_title` and `ModalHost`.
+
+### Changed
+
+- **Data tables and lists.** Without `max_body_height`, `SelectableList` now sizes to its row content (clamped to any definite parent height), and so does `Tree`, instead of requesting `h_full()` on an auto-height wrapper; `DataTable` does the same unless `DataTable::fill_height(true)` is set. `fill_height` is a `DataTable` option only: use it when a short or empty table should stretch to fill a definite-height or `flex_1` pane.
+
+### Fixed
+
+- **Data tables and lists.** `SelectableList` and `DataTable` no longer collapse to zero height when `max_body_height` is unset, and `Tree` no longer collapses to zero height inside an auto-height or scrolling parent. `SelectableList`, `DataTable`, and `Tree` now scope their internal `VirtualList` keys by widget id so multiple instances in the same window no longer share scroll/row state.
+- **Data tables and lists.** `DataTable::empty_message` now sets the copy shown when a `Ready` table has no rows (default "No rows") instead of switching the table to the empty state and hiding rows it was given. To force the empty state, use `.state(DataTableState::Empty(message))`.
+- **Data tables and lists.** A `DataColumn::fill(true)` column now has the same width in the `DataTable` header and body rows, so the columns after it line up; body rows previously shrank to the columns' minimum widths.
+- **Application shell.** `FluentApp`'s root container now sets `text_color(colors.on_neutral)` alongside the body text ramp so unstyled text inherits the active theme foreground instead of black.
+
 ## 4.0.0 - 2026-11-27
 
 ### Highlights

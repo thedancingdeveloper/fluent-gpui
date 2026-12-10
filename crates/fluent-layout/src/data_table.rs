@@ -8,12 +8,16 @@ use crate::{
 use fluent_core::{ThemeProvider as _, TruncateExt as _};
 use fluent_primitives::FluentFocus as _;
 use gpui::{
-    div, prelude::*, px, App, ClickEvent, ElementId, IntoElement, KeyDownEvent, RenderOnce, Role,
-    SharedString, Window,
+    div, prelude::*, px, AnyElement, App, ClickEvent, ElementId, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, RenderOnce, Role, SharedString, Window,
 };
 
+type CellRenderer = Arc<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>;
 type RowClickHandler = Arc<dyn Fn(SharedString, &ClickEvent, &mut Window, &mut App) + 'static>;
 type RowSelectHandler = Arc<dyn Fn(SharedString, &mut Window, &mut App) + 'static>;
+type RowContextMenuHandler =
+    Arc<dyn Fn(SharedString, &MouseDownEvent, &mut Window, &mut App) + 'static>;
+type ColumnResizeHandler = Arc<dyn Fn(SharedString, f32, &mut Window, &mut App) + 'static>;
 type SortHandler =
     Arc<dyn Fn(SharedString, DataSortDirection, &ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -58,13 +62,24 @@ pub enum DataSortKind {
     Number,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 /// Public API item.
 pub struct DataCell {
     /// Public API item.
     pub text: SharedString,
     /// Public API item.
     pub align: Option<DataCellAlign>,
+    render: Option<CellRenderer>,
+}
+
+impl std::fmt::Debug for DataCell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DataCell")
+            .field("text", &self.text)
+            .field("align", &self.align)
+            .field("has_custom_element", &self.render.is_some())
+            .finish()
+    }
 }
 
 impl DataCell {
@@ -73,12 +88,24 @@ impl DataCell {
         Self {
             text: text.into(),
             align: None,
+            render: None,
         }
     }
 
     /// Public API item.
     pub fn align(mut self, align: DataCellAlign) -> Self {
         self.align = Some(align);
+        self
+    }
+
+    /// Render a custom element inside this cell (for example a progress bar,
+    /// status badge, or icon + label). [`Self::text`] is still used as the
+    /// cell's accessible label and for `DataTable`'s built-in text sorting.
+    pub fn element(
+        mut self,
+        render: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        self.render = Some(Arc::new(render));
         self
     }
 }
@@ -125,6 +152,9 @@ pub struct DataColumn {
     pub title: SharedString,
     /// Public API item.
     pub width: Option<f32>,
+    /// When `true`, this column flex-grows to fill remaining table width with
+    /// [`Self::width`] as its minimum width.
+    pub fill: bool,
     /// Public API item.
     pub sortable: bool,
     /// Public API item.
@@ -140,6 +170,7 @@ impl DataColumn {
             id: id.into(),
             title: title.into(),
             width: None,
+            fill: false,
             sortable: false,
             align: DataCellAlign::Start,
             sort_kind: DataSortKind::Text,
@@ -149,6 +180,13 @@ impl DataColumn {
     /// Public API item.
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width.clamp(48.0, 600.0));
+        self
+    }
+
+    /// Lets this column grow (`flex_1`) to fill remaining table width, using
+    /// [`Self::width`] (or 120px) as its minimum width.
+    pub fn fill(mut self, fill: bool) -> Self {
+        self.fill = fill;
         self
     }
 
@@ -214,12 +252,16 @@ pub struct DataTable {
     columns: Vec<DataColumn>,
     rows: Vec<DataRow>,
     state: DataTableState,
+    empty_message: Option<SharedString>,
     selected_id: Option<SharedString>,
     sort: Option<(SharedString, DataSortDirection)>,
     max_body_height: Option<f32>,
+    fill_height: bool,
     on_row_click: Option<RowClickHandler>,
     on_row_select: Option<RowSelectHandler>,
     on_row_extend: Option<RowSelectHandler>,
+    on_row_context_menu: Option<RowContextMenuHandler>,
+    on_column_resize: Option<ColumnResizeHandler>,
     on_sort: Option<SortHandler>,
 }
 
@@ -259,12 +301,16 @@ impl DataTable {
             columns: Vec::new(),
             rows: Vec::new(),
             state: DataTableState::Ready,
+            empty_message: None,
             selected_id: None,
             sort: None,
             max_body_height: None,
+            fill_height: false,
             on_row_click: None,
             on_row_select: None,
             on_row_extend: None,
+            on_row_context_menu: None,
+            on_column_resize: None,
             on_sort: None,
         }
     }
@@ -314,9 +360,12 @@ impl DataTable {
         self
     }
 
-    /// Public API item.
+    /// Sets the copy shown when the table is [`DataTableState::Ready`] but has
+    /// no rows (defaults to `"No rows"`). It does not change the state, so a
+    /// table with rows still shows them; use
+    /// `.state(DataTableState::Empty(..))` to force the empty state.
     pub fn empty_message(mut self, message: impl Into<SharedString>) -> Self {
-        self.state = DataTableState::Empty(message.into());
+        self.empty_message = Some(message.into());
         self
     }
 
@@ -354,6 +403,13 @@ impl DataTable {
         self
     }
 
+    /// Stretch the table to fill a definite-height or `flex_1` parent even when
+    /// it has few rows or is empty/loading. Ignored when `max_body_height` is set.
+    pub fn fill_height(mut self, fill: bool) -> Self {
+        self.fill_height = fill;
+        self
+    }
+
     /// Public API item.
     pub fn on_row_click(
         mut self,
@@ -381,6 +437,24 @@ impl DataTable {
         self
     }
 
+    /// Called when the user right-clicks a row, with the row's id and mouse event.
+    pub fn on_row_context_menu(
+        mut self,
+        f: impl Fn(SharedString, &MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_row_context_menu = Some(Arc::new(f));
+        self
+    }
+
+    /// Called when a column is resized via its header handle, with the column id and new width.
+    pub fn on_column_resize(
+        mut self,
+        f: impl Fn(SharedString, f32, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_column_resize = Some(Arc::new(f));
+        self
+    }
+
     /// Public API item.
     pub fn on_sort(
         mut self,
@@ -399,13 +473,20 @@ impl Default for DataTable {
 
 impl RenderOnce for DataTable {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let default_widths: Vec<f32> = self
+            .columns
+            .iter()
+            .map(|column| column.width.unwrap_or(120.0).clamp(48.0, 600.0))
+            .collect();
         let widths = window.use_keyed_state((self.id.clone(), "widths"), cx, |_, _| {
-            self.columns
-                .iter()
-                .map(|column| column.width.unwrap_or(120.0).clamp(48.0, 600.0))
-                .collect::<Vec<f32>>()
+            default_widths.clone()
         });
-        let current_widths = widths.read(cx).clone();
+        let current_widths = widths.update(cx, |saved, _| {
+            if saved.len() != default_widths.len() {
+                *saved = default_widths.clone();
+            }
+            saved.clone()
+        });
         // The grid is one Tab stop; the active row is tracked by the selection.
         let focus = crate::roving::container_handle(window, cx, &self.id);
         let ring = fluent_primitives::is_keyboard_focused(&focus, window);
@@ -525,18 +606,26 @@ impl RenderOnce for DataTable {
             .flex()
             .flex_col()
             .w_full()
-            .h_full()
+            .when(self.fill_height && self.max_body_height.is_none(), |d| {
+                d.h_full()
+            })
+            .when(!(self.fill_height && self.max_body_height.is_none()), |d| {
+                d.max_h_full()
+            })
+            .min_h_0()
             .border_1()
             .border_color(colors.stroke_neutral_subtle)
             .rounded(px(theme.radii.md))
             .overflow_hidden();
 
         let mut header = div()
-            .id("data-header-row")
+            .id((self.id.clone(), "data-header-row"))
             .role(Role::Row)
             .aria_row_index(1)
             .flex()
             .flex_row()
+            .w_full()
+            .flex_none()
             .h(px(components.content_tab_strip_height))
             .bg(colors.surface_dim)
             .border_b_1()
@@ -550,7 +639,11 @@ impl RenderOnce for DataTable {
                 .filter(|_| active_sort)
                 .map(|(_, direction)| direction.toggle())
                 .unwrap_or(DataSortDirection::Ascending);
-            let mut label = div().truncate_label().child(column.title.clone());
+            let mut label = div()
+                .flex_1()
+                .min_w_0()
+                .truncate_label()
+                .child(column.title.clone());
             if active_sort {
                 let arrow = match self.sort.as_ref().map(|(_, direction)| *direction) {
                     Some(DataSortDirection::Ascending) => " ↑",
@@ -563,35 +656,54 @@ impl RenderOnce for DataTable {
             let resize_widths = widths.clone();
             let key_resize_widths = resize_widths.clone();
             let resize_index = col_idx;
+            let click_resize_cb = self.on_column_resize.clone();
+            let key_resize_cb = self.on_column_resize.clone();
+            let click_col_id = column.id.clone();
+            let key_col_id = column.id.clone();
             let resize_handle = div()
                 .id(("data-column-resize", col_idx as u64))
+                .debug_selector(move || format!("data-column-resize-{col_idx}"))
                 .w(px(6.0))
                 .h_full()
                 .flex_none()
                 .cursor_pointer()
-                .on_click(move |_, _, cx| {
-                    key_resize_widths.update(cx, |widths, cx| {
+                .on_click(move |_, win, cx| {
+                    cx.stop_propagation();
+                    let updated = key_resize_widths.update(cx, |widths, cx| {
                         if let Some(width) = widths.get_mut(resize_index) {
                             *width = (*width + 8.0).clamp(48.0, 600.0);
                             cx.notify();
+                            Some(*width)
+                        } else {
+                            None
                         }
                     });
+                    if let (Some(cb), Some(width)) = (click_resize_cb.as_ref(), updated) {
+                        cb(click_col_id.clone(), width, win, cx);
+                    }
                 })
-                .on_key_down(move |ev, _, cx| {
+                .on_key_down(move |ev, win, cx| {
                     let delta = match ev.keystroke.key.as_str() {
                         "left" => -8.0,
                         "right" => 8.0,
                         _ => return,
                     };
-                    resize_widths.update(cx, |widths, cx| {
+                    let updated = resize_widths.update(cx, |widths, cx| {
                         if let Some(width) = widths.get_mut(resize_index) {
                             *width = (*width + delta).clamp(48.0, 600.0);
                             cx.notify();
+                            Some(*width)
+                        } else {
+                            None
                         }
                     });
+                    if let (Some(cb), Some(width)) = (key_resize_cb.as_ref(), updated) {
+                        cb(key_col_id.clone(), width, win, cx);
+                    }
                 });
             let mut cell = div()
                 .id(("data-header", col_idx as u64))
+                .debug_selector(move || format!("data-header-{col_idx}"))
                 .role(Role::ColumnHeader)
                 .aria_label(column.title.clone())
                 .aria_column_index(col_idx + 1)
@@ -622,7 +734,11 @@ impl RenderOnce for DataTable {
                 }
             }
             let width = current_widths.get(col_idx).copied().unwrap_or(120.0);
-            cell = cell.w(px(width)).flex_none();
+            cell = if column.fill {
+                cell.flex_1().min_w(px(width))
+            } else {
+                cell.w(px(width)).flex_none()
+            };
             header = header.child(cell);
         }
 
@@ -633,9 +749,12 @@ impl RenderOnce for DataTable {
             DataTableState::Empty(m) => Some((DataStatusKind::Empty, m.clone())),
             DataTableState::NoResults(m) => Some((DataStatusKind::NoResults, m.clone())),
             DataTableState::Error(m) => Some((DataStatusKind::Error, m.clone())),
-            DataTableState::Ready if rows.is_empty() => {
-                Some((DataStatusKind::Empty, "No rows".into()))
-            }
+            DataTableState::Ready if rows.is_empty() => Some((
+                DataStatusKind::Empty,
+                self.empty_message
+                    .clone()
+                    .unwrap_or_else(|| "No rows".into()),
+            )),
             DataTableState::Ready => None,
         };
         if let Some((kind, message)) = status {
@@ -646,11 +765,12 @@ impl RenderOnce for DataTable {
         let columns = self.columns.clone();
         let selected_id = self.selected_id.clone();
         let on_row_click = self.on_row_click.clone();
+        let on_row_context_menu = self.on_row_context_menu.clone();
         let colors_for_rows = colors.clone();
         let spacing_for_rows = spacing;
         let typography_for_rows = typography;
         let row_height = components.list_item_height;
-        let build_row = move |idx: usize, _window: &mut Window, _cx: &mut App| {
+        let build_row = move |idx: usize, window: &mut Window, cx: &mut App| {
             let row = rows[idx].clone();
             let is_selected = selected_id.as_ref() == Some(&row.id);
             let row_id = row.id.clone();
@@ -662,6 +782,7 @@ impl RenderOnce for DataTable {
                 .aria_selected(is_selected)
                 .flex()
                 .flex_row()
+                .w_full()
                 .min_h(px(row_height))
                 .bg(if is_selected {
                     colors_for_rows.neutral_selected
@@ -672,6 +793,7 @@ impl RenderOnce for DataTable {
                 .border_color(colors_for_rows.stroke_neutral_subtle);
 
             if let Some(handler) = on_row_click.clone() {
+                let click_row_id = row_id.clone();
                 row_el = row_el
                     .cursor_pointer()
                     .hover({
@@ -684,7 +806,13 @@ impl RenderOnce for DataTable {
                             })
                         }
                     })
-                    .on_click(move |ev, win, app| handler(row_id.clone(), ev, win, app));
+                    .on_click(move |ev, win, app| handler(click_row_id.clone(), ev, win, app));
+            }
+            if let Some(handler) = on_row_context_menu.clone() {
+                let ctx_row_id = row_id.clone();
+                row_el = row_el.on_mouse_down(MouseButton::Right, move |ev, win, app| {
+                    handler(ctx_row_id.clone(), ev, win, app);
+                });
             }
 
             for (col_idx, column) in columns.iter().enumerate() {
@@ -694,8 +822,21 @@ impl RenderOnce for DataTable {
                     .cloned()
                     .unwrap_or_else(|| DataCell::new(""));
                 let align = data_cell.align.unwrap_or(column.align);
+                let cell_content: AnyElement = match data_cell.render.as_ref() {
+                    Some(render) => div()
+                        .w_full()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(render(window, cx))
+                        .into_any_element(),
+                    None => div()
+                        .truncate_label()
+                        .child(data_cell.text.clone())
+                        .into_any_element(),
+                };
                 let mut cell = div()
                     .id(("data-cell", (idx * 1000 + col_idx) as u64))
+                    .debug_selector(move || format!("data-cell-{idx}-{col_idx}"))
                     .role(Role::Cell)
                     .aria_label(data_cell.text.clone())
                     .aria_column_index(col_idx + 1)
@@ -709,27 +850,54 @@ impl RenderOnce for DataTable {
                     .text_color(colors_for_rows.on_neutral)
                     .border_r_1()
                     .border_color(colors_for_rows.stroke_neutral_subtle)
-                    .child(div().truncate_label().child(data_cell.text));
+                    .child(cell_content);
                 let width = current_widths.get(col_idx).copied().unwrap_or(120.0);
-                cell = cell.w(px(width)).flex_none();
+                cell = if column.fill {
+                    cell.flex_1().min_w(px(width))
+                } else {
+                    cell.w(px(width)).flex_none()
+                };
                 row_el = row_el.child(cell);
             }
 
             row_el.into_any_element()
         };
-        let mut body = div().id("data-table-body").flex().flex_col().h_full();
+        let use_fill = self.fill_height && self.max_body_height.is_none();
+        let vlist = VirtualList::new(
+            (self.id.clone(), "data-table-virtual-list"),
+            count,
+            build_row,
+        )
+        .row_height(components.list_item_height)
+        .reveal(selected_index)
+        .infer_height(!use_fill && self.max_body_height.is_none());
+        let mut body = div()
+            .id((self.id.clone(), "data-table-body"))
+            .flex()
+            .flex_col()
+            .w_full()
+            .min_h_0()
+            .overflow_hidden();
         if let Some(height) = self.max_body_height {
-            body = body.h(px(height)).overflow_hidden();
+            body = body.h(px(height));
+        } else if use_fill {
+            body = body.flex_1();
+        } else {
+            body = body.flex_shrink(1.0);
         }
-        body = body.child(
-            VirtualList::new("data-table-virtual-list", count, build_row)
-                .row_height(components.list_item_height)
-                .reveal(selected_index),
-        );
+        body = body.child(vlist);
         // The ring goes on an unclipped wrapper: the table itself is
         // `overflow_hidden`, which would cut off a ring drawn on it.
         fluent_primitives::focus_ring(
-            div().id(self.id.clone()).w_full().child(root.child(body)),
+            div()
+                .id(self.id.clone())
+                .flex()
+                .flex_col()
+                .w_full()
+                .when(use_fill, |d| d.h_full())
+                .when(!use_fill, |d| d.max_h_full())
+                .min_h_0()
+                .child(root.child(body)),
             ring,
             &colors,
             px(theme.radii.md),
@@ -821,7 +989,10 @@ mod tests {
     fn keys_move_extend_and_activate(cx: &mut TestAppContext) {
         let log = Rc::new(RefCell::new(Log::default()));
         let (host, cx) = open_fluent_test_window(cx, |_, _| Host(log.clone()));
-        cx.click_selector("data-table");
+        // Focus the grid by clicking its (non-sortable) header: body rows span
+        // the full width, so a click in the table's centre would hit a row.
+        cx.click_selector("data-header-0");
+        assert!(log.borrow().activated.is_empty());
         cx.type_keys("down");
         assert_eq!(selected(&log).as_deref(), Some("r0"));
         host.update(cx, |_, cx| cx.notify());
@@ -1139,5 +1310,269 @@ mod tests {
     #[gpui::test]
     fn table_rows_follow_compact_density(cx: &mut TestAppContext) {
         assert_eq!(table_row_height(true, cx), 28.0);
+    }
+
+    struct EmptyMessageHost(Vec<DataRow>);
+
+    impl Render for EmptyMessageHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            DataTable::new()
+                .columns([DataColumn::new("n", "Name").width(160.0)])
+                .rows(self.0.clone())
+                .empty_message(if self.0.is_empty() {
+                    "No torrents yet."
+                } else {
+                    "Empty"
+                })
+        }
+    }
+
+    /// `empty_message` used to force `DataTableState::Empty`, hiding rows that
+    /// were also supplied.
+    #[gpui::test]
+    fn empty_message_does_not_hide_populated_rows(cx: &mut TestAppContext) {
+        let rows = vec![DataRow::new("r0", ["Alpha"]), DataRow::new("r1", ["Beta"])];
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| EmptyMessageHost(rows));
+        vcx.run_until_parked();
+        let snap = vcx.accessibility_snapshot();
+        assert!(
+            snap.iter().any(|l| l.contains("Cell \"Alpha\"")),
+            "{snap:?}"
+        );
+        assert!(snap.iter().any(|l| l.contains("Cell \"Beta\"")), "{snap:?}");
+        assert!(!snap.iter().any(|l| l.contains("Empty: Empty")), "{snap:?}");
+    }
+
+    #[gpui::test]
+    fn empty_message_is_shown_for_a_ready_table_without_rows(cx: &mut TestAppContext) {
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| EmptyMessageHost(Vec::new()));
+        vcx.run_until_parked();
+        let snap = vcx.accessibility_snapshot();
+        assert!(
+            snap.iter().any(|l| l.contains("Empty: No torrents yet.")),
+            "{snap:?}"
+        );
+        assert!(!snap.iter().any(|l| l.contains("No rows")), "{snap:?}");
+    }
+
+    #[gpui::test]
+    fn unbounded_table_renders_rows_in_fixed_and_auto_parents(cx: &mut TestAppContext) {
+        struct UnboundedHost;
+        impl Render for UnboundedHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div().w(px(340.0)).h(px(140.0)).child(
+                            DataTable::new()
+                                .id("fixed-parent-table")
+                                .column(DataColumn::new("n", "Name").width(160.0))
+                                .row(DataRow::new("r0", ["Alpha"]))
+                                .row(DataRow::new("r1", ["Beta"])),
+                        ),
+                    )
+                    .child(
+                        DataTable::new()
+                            .id("auto-parent-table")
+                            .column(DataColumn::new("n", "Name").width(160.0))
+                            .row(DataRow::new("s0", ["Gamma"]))
+                            .row(DataRow::new("s1", ["Delta"]))
+                            .row(DataRow::new("s2", ["Epsilon"])),
+                    )
+            }
+        }
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| UnboundedHost);
+        vcx.run_until_parked();
+        let fixed_bounds = vcx
+            .selector_bounds("fixed-parent-table")
+            .expect("fixed table painted");
+        let auto_bounds = vcx
+            .selector_bounds("auto-parent-table")
+            .expect("auto table painted");
+        // Header (32) + 2 rows (64) > 80px; header (32) + 3 rows (96) > 110px.
+        assert!(
+            f32::from(fixed_bounds.size.height) >= 80.0,
+            "fixed-parent unbounded table collapsed: {fixed_bounds:?}"
+        );
+        assert!(
+            f32::from(auto_bounds.size.height) >= 110.0,
+            "auto-parent unbounded table collapsed: {auto_bounds:?}"
+        );
+        let snap = vcx.accessibility_snapshot();
+        assert!(snap.iter().any(|l| l.contains("Cell \"Alpha\"")));
+        assert!(snap.iter().any(|l| l.contains("Cell \"Epsilon\"")));
+    }
+
+    #[gpui::test]
+    fn custom_cell_context_menu_and_column_resize_work(cx: &mut TestAppContext) {
+        let right_clicked = Rc::new(RefCell::new(Vec::<String>::new()));
+        let resized = Rc::new(RefCell::new(Vec::<(String, f32)>::new()));
+
+        struct RichHost {
+            right_clicked: Rc<RefCell<Vec<String>>>,
+            resized: Rc<RefCell<Vec<(String, f32)>>>,
+        }
+        impl Render for RichHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let rc = self.right_clicked.clone();
+                let rz = self.resized.clone();
+                DataTable::new()
+                    .id("rich-table")
+                    .column(DataColumn::new("name", "Name").width(160.0))
+                    .column(DataColumn::new("progress", "Progress").width(120.0))
+                    .row(DataRow::new(
+                        "row-1",
+                        [
+                            DataCell::new("Ubuntu ISO"),
+                            DataCell::new("50%").element(|_, _| {
+                                div()
+                                    .debug_selector(|| "custom-progress-cell".to_string())
+                                    .child("50% bar")
+                                    .into_any_element()
+                            }),
+                        ],
+                    ))
+                    .on_row_context_menu(move |id, _, _, _| {
+                        rc.borrow_mut().push(id.to_string());
+                    })
+                    .on_column_resize(move |col, width, _, _| {
+                        rz.borrow_mut().push((col.to_string(), width));
+                    })
+            }
+        }
+
+        let (_, vcx) = open_fluent_test_window(cx, {
+            let right_clicked = right_clicked.clone();
+            let resized = resized.clone();
+            move |_, _| RichHost {
+                right_clicked,
+                resized,
+            }
+        });
+        vcx.run_until_parked();
+        assert!(
+            vcx.selector_bounds("custom-progress-cell").is_some(),
+            "custom cell element should paint"
+        );
+        let row_bounds = vcx.selector_bounds("data-row-0").expect("row painted");
+        let mid = gpui::point(
+            row_bounds.origin.x + px(40.0),
+            row_bounds.origin.y + row_bounds.size.height * 0.5,
+        );
+        vcx.click_at(mid, MouseButton::Right, gpui::Modifiers::none());
+        assert_eq!(*right_clicked.borrow(), vec!["row-1".to_string()]);
+
+        // Clicking the resize handle invokes on_column_resize (+8px) without sorting.
+        vcx.click_selector("data-column-resize-1");
+        assert_eq!(*resized.borrow(), vec![("progress".to_string(), 128.0)]);
+    }
+
+    #[gpui::test]
+    fn unbounded_table_clamps_to_constrained_parent_and_reveals_last_row(cx: &mut TestAppContext) {
+        struct OverflowTableHost {
+            selected: Option<String>,
+        }
+        impl Render for OverflowTableHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let mut table = DataTable::new()
+                    .id("overflow-table")
+                    .column(DataColumn::new("n", "Name").width(160.0).fill(true))
+                    .rows((0..25).map(|i| DataRow::new(format!("r{i}"), [format!("Row {i}")])));
+                if let Some(sel) = &self.selected {
+                    table = table.selected(sel.clone());
+                }
+                div().w(px(340.0)).h(px(140.0)).child(table)
+            }
+        }
+        let (host, vcx) = open_fluent_test_window(cx, |_, _| OverflowTableHost { selected: None });
+        vcx.run_until_parked();
+        let bounds = vcx
+            .selector_bounds("overflow-table")
+            .expect("overflow table painted");
+        assert!(
+            f32::from(bounds.size.height) <= 140.5 && f32::from(bounds.size.height) >= 100.0,
+            "expected clamped height in 140px box, got {bounds:?}"
+        );
+        host.update(vcx, |h, cx| {
+            h.selected = Some("r24".to_string());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let snap = vcx.accessibility_snapshot();
+        assert!(
+            snap.iter().any(|l| l.contains("Cell \"Row 24\"")),
+            "expected reveal to scroll Row 24 into view: {snap:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn fill_height_table_fills_definite_parent_even_when_short(cx: &mut TestAppContext) {
+        struct FillHost;
+        impl Render for FillHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(340.0)).h(px(260.0)).child(
+                    DataTable::new()
+                        .id("fill-table")
+                        .fill_height(true)
+                        .column(DataColumn::new("n", "Name").width(160.0))
+                        .row(DataRow::new("r0", ["Only one"])),
+                )
+            }
+        }
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| FillHost);
+        vcx.run_until_parked();
+        let bounds = vcx
+            .selector_bounds("fill-table")
+            .expect("fill table painted");
+        assert!(
+            f32::from(bounds.size.height) >= 258.0,
+            "expected fill_height table to fill 260px parent, got {bounds:?}"
+        );
+    }
+
+    /// A `fill(true)` column must have the same width in the header and in
+    /// every body row, so the following columns line up (rtbit-fluent
+    /// screenshots: body rows shrank to the columns' `min_w`).
+    #[gpui::test]
+    fn fill_column_has_same_width_in_header_and_body(cx: &mut TestAppContext) {
+        struct WideHost;
+        impl Render for WideHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(800.0)).h(px(300.0)).child(
+                    DataTable::new()
+                        .id("wide-table")
+                        .column(DataColumn::new("n", "Name").width(120.0).fill(true))
+                        .column(DataColumn::new("s", "Size").width(100.0))
+                        .row(DataRow::new("r0", ["Alpha", "1"]))
+                        .row(DataRow::new("r1", ["Beta", "2"])),
+                )
+            }
+        }
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| WideHost);
+        vcx.run_until_parked();
+        let head0 = vcx.selector_bounds("data-header-0").expect("header 0");
+        let head1 = vcx.selector_bounds("data-header-1").expect("header 1");
+        let body0 = vcx.selector_bounds("data-cell-0-0").expect("body 0,0");
+        let body1 = vcx.selector_bounds("data-cell-0-1").expect("body 0,1");
+        let row0 = vcx.selector_bounds("data-row-0").expect("row 0");
+        let header_row_w = f32::from(head0.size.width) + f32::from(head1.size.width);
+        assert!(
+            f32::from(head0.size.width) > 650.0,
+            "fill column should stretch in the header: {head0:?}"
+        );
+        assert!(
+            (f32::from(head0.size.width) - f32::from(body0.size.width)).abs() < 0.5,
+            "fill column width differs: header {head0:?} body {body0:?}"
+        );
+        assert!(
+            (f32::from(head1.origin.x) - f32::from(body1.origin.x)).abs() < 0.5,
+            "second column misaligned: header {head1:?} body {body1:?}"
+        );
+        assert!(
+            (f32::from(row0.size.width) - header_row_w).abs() < 0.5,
+            "body row should span the table width: row {row0:?} header {header_row_w}"
+        );
     }
 }
