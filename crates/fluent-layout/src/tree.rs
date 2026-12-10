@@ -756,8 +756,10 @@ impl RenderOnce for Tree {
         let key_select = on_select.clone();
         let key_activate = on_activate.clone();
         let key_toggle = on_toggle.clone();
+        let debug_id = self.id.to_string();
         let root = div()
             .id(self.id.clone())
+            .debug_selector(move || debug_id)
             .role(Role::Tree)
             .track_focus(&focus)
             .fluent_tab_stop(0)
@@ -820,7 +822,9 @@ impl RenderOnce for Tree {
             })
             .flex()
             .flex_col()
-            .size_full();
+            .w_full()
+            .max_h_full()
+            .min_h_0();
         let root = focus_ring(root, ring, &colors, px(0.0));
         let status = match self.status {
             Some(status) => Some(status),
@@ -841,13 +845,28 @@ impl RenderOnce for Tree {
             Self::render_item(item, depth, index, render_state.clone(), window, app)
                 .unwrap_or_else(|| div().into_any_element())
         };
+        // Size to the rows, clamped to a definite parent height: `size_full()`
+        // resolved to 0px inside auto-height and scrolling parents.
+        let vlist = crate::virtual_list::VirtualList::new(
+            (self.id.clone(), "tree-virtual-list"),
+            count,
+            build_row,
+        )
+        .row_height(cx.theme().components.list_item_height)
+        .reveal(
+            flat.iter()
+                .position(|item| self.selected_id.as_ref() == Some(&item.id)),
+        )
+        .infer_height(true);
         root.child(
-            crate::virtual_list::VirtualList::new("tree-virtual-list", count, build_row)
-                .row_height(cx.theme().components.list_item_height)
-                .reveal(
-                    flat.iter()
-                        .position(|item| self.selected_id.as_ref() == Some(&item.id)),
-                ),
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_h_0()
+                .flex_shrink(1.0)
+                .overflow_hidden()
+                .child(vlist),
         )
     }
 }
@@ -1478,5 +1497,99 @@ mod chevron_tests {
         host.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert_eq!(latest("a"), Some(1), "a redraw does not replay it");
+    }
+}
+
+#[cfg(test)]
+mod sizing_tests {
+    use fluent_test_utils::{open_fluent_test_window, FluentInteractionExt as _};
+    use gpui::{Context, Render, TestAppContext};
+
+    use super::*;
+
+    fn rows(n: usize) -> Vec<TreeItem> {
+        (0..n)
+            .map(|i| TreeItem::new(format!("r{i}"), format!("Row {i}")))
+            .collect()
+    }
+
+    /// `Tree` used `size_full()`, which resolves to 0px inside an auto-height
+    /// or scrolling parent, so the tree painted blank.
+    #[gpui::test]
+    fn tree_in_auto_and_scrolling_parents_renders_rows(cx: &mut TestAppContext) {
+        struct AutoHost;
+        impl Render for AutoHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(Tree::new().id("auto-tree").items(rows(3)))
+                    .child(
+                        div()
+                            .id("scroller")
+                            .h(px(200.0))
+                            .overflow_y_scroll()
+                            .child(Tree::new().id("scroll-tree").items(rows(2))),
+                    )
+            }
+        }
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| AutoHost);
+        vcx.run_until_parked();
+        let auto = vcx.selector_bounds("auto-tree").expect("auto tree painted");
+        let scroll = vcx
+            .selector_bounds("scroll-tree")
+            .expect("scroll tree painted");
+        // Rows are at least 28px (compact); 3 rows > 80px, 2 rows > 50px.
+        assert!(
+            f32::from(auto.size.height) >= 80.0,
+            "auto-parent tree collapsed: {auto:?}"
+        );
+        assert!(
+            f32::from(scroll.size.height) >= 50.0,
+            "scrolling-parent tree collapsed: {scroll:?}"
+        );
+        let snap = vcx.accessibility_snapshot();
+        assert!(snap.iter().any(|l| l.contains("Row 2")), "{snap:?}");
+        assert!(snap.iter().any(|l| l.contains("Row 1")), "{snap:?}");
+    }
+
+    #[gpui::test]
+    fn tree_clamps_to_bounded_parent_and_reveals_last_row(cx: &mut TestAppContext) {
+        struct BoundedHost {
+            selected: usize,
+        }
+        impl Render for BoundedHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(280.0)).h(px(140.0)).child(
+                    Tree::new()
+                        .id("bounded-tree")
+                        .items(rows(25))
+                        .selected(format!("r{}", self.selected)),
+                )
+            }
+        }
+        let (host, vcx) = open_fluent_test_window(cx, |_, _| BoundedHost { selected: 0 });
+        vcx.run_until_parked();
+        let bounds = vcx
+            .selector_bounds("bounded-tree")
+            .expect("bounded tree painted");
+        assert!(
+            f32::from(bounds.size.height) > 0.0 && f32::from(bounds.size.height) <= 140.0,
+            "bounded tree should clamp to 140px: {bounds:?}"
+        );
+        let snap = vcx.accessibility_snapshot();
+        assert!(snap.iter().any(|l| l.contains("Row 0")), "{snap:?}");
+        assert!(!snap.iter().any(|l| l.contains("Row 24")), "{snap:?}");
+
+        host.update(vcx, |h, cx| {
+            h.selected = 24;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let snap = vcx.accessibility_snapshot();
+        assert!(
+            snap.iter().any(|l| l.contains("Row 24")),
+            "expected reveal to scroll Row 24 into view: {snap:?}"
+        );
     }
 }

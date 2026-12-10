@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fluent_core::{TextRampExt as _, Theme, ThemeMode, ThemeProvider as _};
-use fluent_layout::{modal::ModalStack, ToastStack};
+use fluent_layout::{modal::ModalStack, ModalHost, ToastStack, Workspace};
 use gpui::{
     div, point, prelude::*, px, size, App, AssetSource, Bounds, Context, Entity, IntoElement,
     Render, SharedString, TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowOptions,
@@ -55,12 +55,16 @@ impl<V: Render + 'static> Render for ThemeRoot<V> {
             }
         }
 
-        // Root text style: body ramp with a whole-pixel line height, so text that
-        // sets no line height of its own does not inherit gpui's 1.618x default.
-        let body = cx.theme().typography.body;
+        // Root text style: body ramp with a whole-pixel line height and themed
+        // foreground color, so text that sets neither does not inherit gpui's
+        // 1.618x line height or black `#000000` foreground on dark surfaces.
+        let theme = cx.theme();
+        let body = theme.typography.body;
+        let on_neutral = theme.colors.on_neutral;
         div()
             .size_full()
             .text_ramp(&body)
+            .text_color(on_neutral)
             .child(self.content.clone())
     }
 }
@@ -360,6 +364,17 @@ pub fn window_title_bar(cx: &mut App) -> Entity<TitleBar> {
     cx.new(TitleBar::from_window_title)
 }
 
+/// Create a [`Workspace`] pre-wired with the frameless [`TitleBar`] (following
+/// [`WindowTitle`]) and a [`ModalHost`] so window chrome and modals work out of
+/// the box inside a [`FluentApp`].
+pub fn workspace(cx: &mut Context<Workspace>) -> Workspace {
+    let bar = cx.new(TitleBar::from_window_title);
+    let modal_host = cx.new(ModalHost::new);
+    Workspace::new(cx)
+        .title_bar(bar.into())
+        .modal_host(modal_host)
+}
+
 /// Per-app global services every [`FluentApp`] starts with. `run` calls this
 /// once the theme is applied, and the tests drive the same function.
 pub(crate) fn init_app_services(cx: &mut App) {
@@ -519,5 +534,20 @@ mod tests {
             app.window_status.as_ref().map(|s| s.as_ref()),
             Some("Ready")
         );
+    }
+
+    #[gpui::test]
+    fn workspace_helper_wires_title_bar_and_modal_host(cx: &mut TestAppContext) {
+        let (ws, _vcx) = open_fluent_test_window(cx, |_, cx| {
+            cx.set_global(super::WindowTitle::new("Demo"));
+            super::workspace(cx)
+        });
+        ws.read_with(cx, |ws, _| {
+            assert!(ws.title_bar.is_some(), "workspace should include TitleBar");
+            assert!(
+                ws.modal_host.is_some(),
+                "workspace should include ModalHost"
+            );
+        });
     }
 }
