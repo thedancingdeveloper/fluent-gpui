@@ -376,6 +376,7 @@ impl RenderOnce for SelectableList {
             .flex()
             .flex_col()
             .w_full()
+            .max_h_full()
             .min_h_0();
         let mut root = fluent_primitives::focus_ring(root, ring, &colors, px(0.0));
 
@@ -423,16 +424,23 @@ impl RenderOnce for SelectableList {
             )
             .into_any_element()
         };
-        let mut list = div().w_full().child(
-            VirtualList::new(("selectable-list-body", 0u64), count, build_row)
-                .row_height(row_height)
-                .reveal(selected_ix),
-        );
+        let vlist = VirtualList::new((self.id.clone(), "selectable-list-body"), count, build_row)
+            .row_height(row_height)
+            .reveal(selected_ix)
+            .infer_height(self.max_body_height.is_none());
+
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .min_h_0()
+            .flex_shrink(1.0)
+            .child(vlist);
 
         if let Some(height) = self.max_body_height {
-            list = list.h(px(height).min(px(row_height * count as f32)));
-        } else {
-            list = list.h_full();
+            list = list
+                .h(px(height).min(px(row_height * count as f32)))
+                .overflow_hidden();
         }
 
         root = root.child(list);
@@ -893,5 +901,55 @@ mod focus_tests {
         assert_eq!(outer_ring_quads(cx), 0, "mouse focus must not draw a ring");
         cx.type_keys("down");
         assert_eq!(outer_ring_quads(cx), 1, "keyboard focus draws one ring");
+    }
+
+    #[gpui::test]
+    fn unbounded_sibling_lists_render_independently_without_collapsing(cx: &mut TestAppContext) {
+        struct SiblingHost;
+        impl Render for SiblingHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .w(px(240.0))
+                    .flex()
+                    .flex_col()
+                    .child(div().debug_selector(|| "list-nav-wrap".to_string()).child(
+                        SelectableList::new("nav").items([
+                            SelectableListItem::new("torrents", "Torrents"),
+                            SelectableListItem::new("rss", "RSS"),
+                            SelectableListItem::new("settings", "Settings"),
+                        ]),
+                    ))
+                    .child(
+                        div()
+                            .debug_selector(|| "list-filters-wrap".to_string())
+                            .child(SelectableList::new("filters").items([
+                                SelectableListItem::new("all", "All"),
+                                SelectableListItem::new("live", "Live"),
+                                SelectableListItem::new("paused", "Paused"),
+                                SelectableListItem::new("error", "Error"),
+                            ])),
+                    )
+            }
+        }
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| SiblingHost);
+        vcx.run_until_parked();
+        let nav_bounds = vcx
+            .selector_bounds("list-nav-wrap")
+            .expect("nav list painted");
+        let filters_bounds = vcx
+            .selector_bounds("list-filters-wrap")
+            .expect("filters list painted");
+        assert!(
+            f32::from(nav_bounds.size.height) >= 90.0,
+            "nav list collapsed: {nav_bounds:?}"
+        );
+        assert!(
+            f32::from(filters_bounds.size.height) >= 120.0,
+            "filters list collapsed: {filters_bounds:?}"
+        );
+        let snap = vcx.accessibility_snapshot();
+        assert!(snap.iter().any(|l| l.contains("Torrents")));
+        assert!(snap.iter().any(|l| l.contains("Settings")));
+        assert!(snap.iter().any(|l| l.contains("Error")));
     }
 }

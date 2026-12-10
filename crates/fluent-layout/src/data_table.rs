@@ -8,12 +8,16 @@ use crate::{
 use fluent_core::{ThemeProvider as _, TruncateExt as _};
 use fluent_primitives::FluentFocus as _;
 use gpui::{
-    div, prelude::*, px, App, ClickEvent, ElementId, IntoElement, KeyDownEvent, RenderOnce, Role,
-    SharedString, Window,
+    div, prelude::*, px, AnyElement, App, ClickEvent, ElementId, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, RenderOnce, Role, SharedString, Window,
 };
 
+type CellRenderer = Arc<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>;
 type RowClickHandler = Arc<dyn Fn(SharedString, &ClickEvent, &mut Window, &mut App) + 'static>;
 type RowSelectHandler = Arc<dyn Fn(SharedString, &mut Window, &mut App) + 'static>;
+type RowContextMenuHandler =
+    Arc<dyn Fn(SharedString, &MouseDownEvent, &mut Window, &mut App) + 'static>;
+type ColumnResizeHandler = Arc<dyn Fn(SharedString, f32, &mut Window, &mut App) + 'static>;
 type SortHandler =
     Arc<dyn Fn(SharedString, DataSortDirection, &ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -58,13 +62,24 @@ pub enum DataSortKind {
     Number,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 /// Public API item.
 pub struct DataCell {
     /// Public API item.
     pub text: SharedString,
     /// Public API item.
     pub align: Option<DataCellAlign>,
+    render: Option<CellRenderer>,
+}
+
+impl std::fmt::Debug for DataCell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DataCell")
+            .field("text", &self.text)
+            .field("align", &self.align)
+            .field("has_custom_element", &self.render.is_some())
+            .finish()
+    }
 }
 
 impl DataCell {
@@ -73,12 +88,24 @@ impl DataCell {
         Self {
             text: text.into(),
             align: None,
+            render: None,
         }
     }
 
     /// Public API item.
     pub fn align(mut self, align: DataCellAlign) -> Self {
         self.align = Some(align);
+        self
+    }
+
+    /// Render a custom element inside this cell (for example a progress bar,
+    /// status badge, or icon + label). [`Self::text`] is still used as the
+    /// cell's accessible label and default sort key.
+    pub fn element(
+        mut self,
+        render: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        self.render = Some(Arc::new(render));
         self
     }
 }
@@ -220,6 +247,8 @@ pub struct DataTable {
     on_row_click: Option<RowClickHandler>,
     on_row_select: Option<RowSelectHandler>,
     on_row_extend: Option<RowSelectHandler>,
+    on_row_context_menu: Option<RowContextMenuHandler>,
+    on_column_resize: Option<ColumnResizeHandler>,
     on_sort: Option<SortHandler>,
 }
 
@@ -265,6 +294,8 @@ impl DataTable {
             on_row_click: None,
             on_row_select: None,
             on_row_extend: None,
+            on_row_context_menu: None,
+            on_column_resize: None,
             on_sort: None,
         }
     }
@@ -381,6 +412,24 @@ impl DataTable {
         self
     }
 
+    /// Called when the user right-clicks a row, with the row's id and mouse event.
+    pub fn on_row_context_menu(
+        mut self,
+        f: impl Fn(SharedString, &MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_row_context_menu = Some(Arc::new(f));
+        self
+    }
+
+    /// Called when a column is resized via its header handle, with the column id and new width.
+    pub fn on_column_resize(
+        mut self,
+        f: impl Fn(SharedString, f32, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_column_resize = Some(Arc::new(f));
+        self
+    }
+
     /// Public API item.
     pub fn on_sort(
         mut self,
@@ -399,13 +448,20 @@ impl Default for DataTable {
 
 impl RenderOnce for DataTable {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let default_widths: Vec<f32> = self
+            .columns
+            .iter()
+            .map(|column| column.width.unwrap_or(120.0).clamp(48.0, 600.0))
+            .collect();
         let widths = window.use_keyed_state((self.id.clone(), "widths"), cx, |_, _| {
-            self.columns
-                .iter()
-                .map(|column| column.width.unwrap_or(120.0).clamp(48.0, 600.0))
-                .collect::<Vec<f32>>()
+            default_widths.clone()
         });
-        let current_widths = widths.read(cx).clone();
+        let current_widths = widths.update(cx, |saved, _| {
+            if saved.len() != default_widths.len() {
+                *saved = default_widths.clone();
+            }
+            saved.clone()
+        });
         // The grid is one Tab stop; the active row is tracked by the selection.
         let focus = crate::roving::container_handle(window, cx, &self.id);
         let ring = fluent_primitives::is_keyboard_focused(&focus, window);
@@ -525,18 +581,20 @@ impl RenderOnce for DataTable {
             .flex()
             .flex_col()
             .w_full()
-            .h_full()
+            .max_h_full()
+            .min_h_0()
             .border_1()
             .border_color(colors.stroke_neutral_subtle)
             .rounded(px(theme.radii.md))
             .overflow_hidden();
 
         let mut header = div()
-            .id("data-header-row")
+            .id((self.id.clone(), "data-header-row"))
             .role(Role::Row)
             .aria_row_index(1)
             .flex()
             .flex_row()
+            .flex_none()
             .h(px(components.content_tab_strip_height))
             .bg(colors.surface_dim)
             .border_b_1()
@@ -563,32 +621,48 @@ impl RenderOnce for DataTable {
             let resize_widths = widths.clone();
             let key_resize_widths = resize_widths.clone();
             let resize_index = col_idx;
+            let click_resize_cb = self.on_column_resize.clone();
+            let key_resize_cb = self.on_column_resize.clone();
+            let click_col_id = column.id.clone();
+            let key_col_id = column.id.clone();
             let resize_handle = div()
                 .id(("data-column-resize", col_idx as u64))
                 .w(px(6.0))
                 .h_full()
                 .flex_none()
                 .cursor_pointer()
-                .on_click(move |_, _, cx| {
-                    key_resize_widths.update(cx, |widths, cx| {
+                .on_click(move |_, win, cx| {
+                    let updated = key_resize_widths.update(cx, |widths, cx| {
                         if let Some(width) = widths.get_mut(resize_index) {
                             *width = (*width + 8.0).clamp(48.0, 600.0);
                             cx.notify();
+                            Some(*width)
+                        } else {
+                            None
                         }
                     });
+                    if let (Some(cb), Some(width)) = (click_resize_cb.as_ref(), updated) {
+                        cb(click_col_id.clone(), width, win, cx);
+                    }
                 })
-                .on_key_down(move |ev, _, cx| {
+                .on_key_down(move |ev, win, cx| {
                     let delta = match ev.keystroke.key.as_str() {
                         "left" => -8.0,
                         "right" => 8.0,
                         _ => return,
                     };
-                    resize_widths.update(cx, |widths, cx| {
+                    let updated = resize_widths.update(cx, |widths, cx| {
                         if let Some(width) = widths.get_mut(resize_index) {
                             *width = (*width + delta).clamp(48.0, 600.0);
                             cx.notify();
+                            Some(*width)
+                        } else {
+                            None
                         }
                     });
+                    if let (Some(cb), Some(width)) = (key_resize_cb.as_ref(), updated) {
+                        cb(key_col_id.clone(), width, win, cx);
+                    }
                 });
             let mut cell = div()
                 .id(("data-header", col_idx as u64))
@@ -646,11 +720,12 @@ impl RenderOnce for DataTable {
         let columns = self.columns.clone();
         let selected_id = self.selected_id.clone();
         let on_row_click = self.on_row_click.clone();
+        let on_row_context_menu = self.on_row_context_menu.clone();
         let colors_for_rows = colors.clone();
         let spacing_for_rows = spacing;
         let typography_for_rows = typography;
         let row_height = components.list_item_height;
-        let build_row = move |idx: usize, _window: &mut Window, _cx: &mut App| {
+        let build_row = move |idx: usize, window: &mut Window, cx: &mut App| {
             let row = rows[idx].clone();
             let is_selected = selected_id.as_ref() == Some(&row.id);
             let row_id = row.id.clone();
@@ -672,6 +747,7 @@ impl RenderOnce for DataTable {
                 .border_color(colors_for_rows.stroke_neutral_subtle);
 
             if let Some(handler) = on_row_click.clone() {
+                let click_row_id = row_id.clone();
                 row_el = row_el
                     .cursor_pointer()
                     .hover({
@@ -684,7 +760,13 @@ impl RenderOnce for DataTable {
                             })
                         }
                     })
-                    .on_click(move |ev, win, app| handler(row_id.clone(), ev, win, app));
+                    .on_click(move |ev, win, app| handler(click_row_id.clone(), ev, win, app));
+            }
+            if let Some(handler) = on_row_context_menu.clone() {
+                let ctx_row_id = row_id.clone();
+                row_el = row_el.on_mouse_down(MouseButton::Right, move |ev, win, app| {
+                    handler(ctx_row_id.clone(), ev, win, app);
+                });
             }
 
             for (col_idx, column) in columns.iter().enumerate() {
@@ -694,6 +776,13 @@ impl RenderOnce for DataTable {
                     .cloned()
                     .unwrap_or_else(|| DataCell::new(""));
                 let align = data_cell.align.unwrap_or(column.align);
+                let cell_content: AnyElement = match data_cell.render.as_ref() {
+                    Some(render) => render(window, cx),
+                    None => div()
+                        .truncate_label()
+                        .child(data_cell.text.clone())
+                        .into_any_element(),
+                };
                 let mut cell = div()
                     .id(("data-cell", (idx * 1000 + col_idx) as u64))
                     .role(Role::Cell)
@@ -709,7 +798,7 @@ impl RenderOnce for DataTable {
                     .text_color(colors_for_rows.on_neutral)
                     .border_r_1()
                     .border_color(colors_for_rows.stroke_neutral_subtle)
-                    .child(div().truncate_label().child(data_cell.text));
+                    .child(cell_content);
                 let width = current_widths.get(col_idx).copied().unwrap_or(120.0);
                 cell = cell.w(px(width)).flex_none();
                 row_el = row_el.child(cell);
@@ -717,19 +806,36 @@ impl RenderOnce for DataTable {
 
             row_el.into_any_element()
         };
-        let mut body = div().id("data-table-body").flex().flex_col().h_full();
+        let vlist = VirtualList::new(
+            (self.id.clone(), "data-table-virtual-list"),
+            count,
+            build_row,
+        )
+        .row_height(components.list_item_height)
+        .reveal(selected_index)
+        .infer_height(self.max_body_height.is_none());
+        let mut body = div()
+            .id((self.id.clone(), "data-table-body"))
+            .flex()
+            .flex_col()
+            .w_full()
+            .min_h_0()
+            .flex_shrink(1.0);
         if let Some(height) = self.max_body_height {
             body = body.h(px(height)).overflow_hidden();
         }
-        body = body.child(
-            VirtualList::new("data-table-virtual-list", count, build_row)
-                .row_height(components.list_item_height)
-                .reveal(selected_index),
-        );
+        body = body.child(vlist);
         // The ring goes on an unclipped wrapper: the table itself is
         // `overflow_hidden`, which would cut off a ring drawn on it.
         fluent_primitives::focus_ring(
-            div().id(self.id.clone()).w_full().child(root.child(body)),
+            div()
+                .id(self.id.clone())
+                .flex()
+                .flex_col()
+                .w_full()
+                .max_h_full()
+                .min_h_0()
+                .child(root.child(body)),
             ring,
             &colors,
             px(theme.radii.md),
@@ -1139,5 +1245,115 @@ mod tests {
     #[gpui::test]
     fn table_rows_follow_compact_density(cx: &mut TestAppContext) {
         assert_eq!(table_row_height(true, cx), 28.0);
+    }
+
+    #[gpui::test]
+    fn unbounded_table_renders_rows_in_fixed_and_auto_parents(cx: &mut TestAppContext) {
+        struct UnboundedHost;
+        impl Render for UnboundedHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div().w(px(340.0)).h(px(140.0)).child(
+                            DataTable::new()
+                                .id("fixed-parent-table")
+                                .column(DataColumn::new("n", "Name").width(160.0))
+                                .row(DataRow::new("r0", ["Alpha"]))
+                                .row(DataRow::new("r1", ["Beta"])),
+                        ),
+                    )
+                    .child(
+                        DataTable::new()
+                            .id("auto-parent-table")
+                            .column(DataColumn::new("n", "Name").width(160.0))
+                            .row(DataRow::new("s0", ["Gamma"]))
+                            .row(DataRow::new("s1", ["Delta"]))
+                            .row(DataRow::new("s2", ["Epsilon"])),
+                    )
+            }
+        }
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| UnboundedHost);
+        vcx.run_until_parked();
+        let fixed_bounds = vcx
+            .selector_bounds("fixed-parent-table")
+            .expect("fixed table painted");
+        let auto_bounds = vcx
+            .selector_bounds("auto-parent-table")
+            .expect("auto table painted");
+        // Header (32) + 2 rows (64) > 80px; header (32) + 3 rows (96) > 110px.
+        assert!(
+            f32::from(fixed_bounds.size.height) >= 80.0,
+            "fixed-parent unbounded table collapsed: {fixed_bounds:?}"
+        );
+        assert!(
+            f32::from(auto_bounds.size.height) >= 110.0,
+            "auto-parent unbounded table collapsed: {auto_bounds:?}"
+        );
+        let snap = vcx.accessibility_snapshot();
+        assert!(snap.iter().any(|l| l.contains("Cell \"Alpha\"")));
+        assert!(snap.iter().any(|l| l.contains("Cell \"Epsilon\"")));
+    }
+
+    #[gpui::test]
+    fn custom_cell_context_menu_and_column_resize_work(cx: &mut TestAppContext) {
+        let right_clicked = Rc::new(RefCell::new(Vec::<String>::new()));
+        let resized = Rc::new(RefCell::new(Vec::<(String, f32)>::new()));
+
+        struct RichHost {
+            right_clicked: Rc<RefCell<Vec<String>>>,
+            resized: Rc<RefCell<Vec<(String, f32)>>>,
+        }
+        impl Render for RichHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let rc = self.right_clicked.clone();
+                let rz = self.resized.clone();
+                DataTable::new()
+                    .id("rich-table")
+                    .column(DataColumn::new("name", "Name").width(160.0))
+                    .column(DataColumn::new("progress", "Progress").width(120.0))
+                    .row(DataRow::new(
+                        "row-1",
+                        [
+                            DataCell::new("Ubuntu ISO"),
+                            DataCell::new("50%").element(|_, _| {
+                                div()
+                                    .debug_selector(|| "custom-progress-cell".to_string())
+                                    .child("50% bar")
+                                    .into_any_element()
+                            }),
+                        ],
+                    ))
+                    .on_row_context_menu(move |id, _, _, _| {
+                        rc.borrow_mut().push(id.to_string());
+                    })
+                    .on_column_resize(move |col, width, _, _| {
+                        rz.borrow_mut().push((col.to_string(), width));
+                    })
+            }
+        }
+
+        let (_, vcx) = open_fluent_test_window(cx, {
+            let right_clicked = right_clicked.clone();
+            let resized = resized.clone();
+            move |_, _| RichHost {
+                right_clicked,
+                resized,
+            }
+        });
+        vcx.run_until_parked();
+        assert!(
+            vcx.selector_bounds("custom-progress-cell").is_some(),
+            "custom cell element should paint"
+        );
+        let row_bounds = vcx.selector_bounds("data-row-0").expect("row painted");
+        let mid = gpui::point(
+            row_bounds.origin.x + px(40.0),
+            row_bounds.origin.y + row_bounds.size.height * 0.5,
+        );
+        vcx.click_at(mid, MouseButton::Right, gpui::Modifiers::none());
+        assert_eq!(*right_clicked.borrow(), vec!["row-1".to_string()]);
     }
 }

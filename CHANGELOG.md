@@ -27,6 +27,16 @@ How to add an entry (whoever lands a change writes its entry, in the same change
 - scripts/check-changelog.sh checks the format.
 -->
 
+### Added
+
+- **Data tables and lists.** `DataCell::element` renders custom elements inside table cells while keeping `DataCell::text` for accessibility and sorting; `DataTable::on_row_context_menu` and `DataTable::on_column_resize` expose row right-clicks and column-resize widths; `VirtualList::sizing_behavior` and `VirtualList::infer_height` control intrinsic height sizing.
+- **Application shell.** `fluent_app::workspace` constructs a `Workspace` pre-wired with `TitleBar::from_window_title` and `ModalHost`.
+
+### Fixed
+
+- **Data tables and lists.** `SelectableList` and `DataTable` no longer collapse to zero height when `max_body_height` is unset, and `SelectableList`, `DataTable`, and `Tree` now scope their internal `VirtualList` keys by widget id so multiple instances in the same window no longer share scroll/row state.
+- **Application shell.** `FluentApp`'s root container now sets `text_color(colors.on_neutral)` alongside the body text ramp so unstyled text inherits the active theme foreground instead of black.
+
 ## 4.0.0 - 2026-11-27
 
 ### Highlights

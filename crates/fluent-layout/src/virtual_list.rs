@@ -34,6 +34,7 @@ pub struct VirtualList {
     overscan: f32,
     reveal: Option<usize>,
     scrollbar: bool,
+    sizing_behavior: ListSizingBehavior,
 }
 
 impl VirtualList {
@@ -51,7 +52,28 @@ impl VirtualList {
             overscan: DEFAULT_OVERSCAN,
             reveal: None,
             scrollbar: false,
+            sizing_behavior: ListSizingBehavior::Auto,
         }
+    }
+
+    /// Controls whether the list fills a definite parent height (`Auto`, the
+    /// default) or infers its height from its rows (`Infer`, clamped to the
+    /// parent's available height when bounded).
+    pub fn sizing_behavior(mut self, behavior: ListSizingBehavior) -> Self {
+        self.sizing_behavior = behavior;
+        self
+    }
+
+    /// When `true`, sizes the list from its items (clamped to any definite
+    /// parent height) so it does not collapse to `0px` inside an auto-height
+    /// container.
+    pub fn infer_height(mut self, infer: bool) -> Self {
+        self.sizing_behavior = if infer {
+            ListSizingBehavior::Infer
+        } else {
+            ListSizingBehavior::Auto
+        };
+        self
     }
 
     /// Height used for rows that have not been built yet. For uniform rows
@@ -84,12 +106,21 @@ impl VirtualList {
 
 impl RenderOnce for VirtualList {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (count, estimate, overscan) = (self.count, self.estimated_row_height, self.overscan);
-        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| VirtualListState {
-            list: ListState::new(count, ListAlignment::Top, px(overscan)),
-            count,
-            revealed: None,
-            hinted: false,
+        let (count, estimate, overscan, sizing) = (
+            self.count,
+            self.estimated_row_height,
+            self.overscan,
+            self.sizing_behavior,
+        );
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| {
+            let list = ListState::new(count, ListAlignment::Top, px(overscan));
+            list.reset_with_uniform_height(count, px(estimate));
+            VirtualListState {
+                list,
+                count,
+                revealed: None,
+                hinted: false,
+            }
         });
         let (list_state, settling) = state.update(cx, |state, _| {
             if state.count != count {
@@ -108,14 +139,19 @@ impl RenderOnce for VirtualList {
                 }
                 state.revealed = self.reveal;
             }
-            (state.list.clone(), !state.hinted)
+            (state.list.clone(), !state.hinted && count > 0)
         });
         if settling {
             window.request_animation_frame();
         }
-        let rows = list(list_state.clone(), self.build_row)
-            .with_sizing_behavior(ListSizingBehavior::Auto)
-            .size_full();
+        let rows = match sizing {
+            ListSizingBehavior::Auto => list(list_state.clone(), self.build_row)
+                .with_sizing_behavior(ListSizingBehavior::Auto)
+                .size_full(),
+            ListSizingBehavior::Infer => list(list_state.clone(), self.build_row)
+                .with_sizing_behavior(ListSizingBehavior::Infer)
+                .w_full(),
+        };
         if !self.scrollbar {
             return rows.into_any_element();
         }

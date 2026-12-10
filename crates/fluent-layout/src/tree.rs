@@ -842,12 +842,16 @@ impl RenderOnce for Tree {
                 .unwrap_or_else(|| div().into_any_element())
         };
         root.child(
-            crate::virtual_list::VirtualList::new("tree-virtual-list", count, build_row)
-                .row_height(cx.theme().components.list_item_height)
-                .reveal(
-                    flat.iter()
-                        .position(|item| self.selected_id.as_ref() == Some(&item.id)),
-                ),
+            crate::virtual_list::VirtualList::new(
+                (self.id.clone(), "tree-virtual-list"),
+                count,
+                build_row,
+            )
+            .row_height(cx.theme().components.list_item_height)
+            .reveal(
+                flat.iter()
+                    .position(|item| self.selected_id.as_ref() == Some(&item.id)),
+            ),
         )
     }
 }
