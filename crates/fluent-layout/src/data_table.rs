@@ -624,6 +624,7 @@ impl RenderOnce for DataTable {
             .aria_row_index(1)
             .flex()
             .flex_row()
+            .w_full()
             .flex_none()
             .h(px(components.content_tab_strip_height))
             .bg(colors.surface_dim)
@@ -702,6 +703,7 @@ impl RenderOnce for DataTable {
                 });
             let mut cell = div()
                 .id(("data-header", col_idx as u64))
+                .debug_selector(move || format!("data-header-{col_idx}"))
                 .role(Role::ColumnHeader)
                 .aria_label(column.title.clone())
                 .aria_column_index(col_idx + 1)
@@ -780,6 +782,7 @@ impl RenderOnce for DataTable {
                 .aria_selected(is_selected)
                 .flex()
                 .flex_row()
+                .w_full()
                 .min_h(px(row_height))
                 .bg(if is_selected {
                     colors_for_rows.neutral_selected
@@ -833,6 +836,7 @@ impl RenderOnce for DataTable {
                 };
                 let mut cell = div()
                     .id(("data-cell", (idx * 1000 + col_idx) as u64))
+                    .debug_selector(move || format!("data-cell-{idx}-{col_idx}"))
                     .role(Role::Cell)
                     .aria_label(data_cell.text.clone())
                     .aria_column_index(col_idx + 1)
@@ -985,7 +989,10 @@ mod tests {
     fn keys_move_extend_and_activate(cx: &mut TestAppContext) {
         let log = Rc::new(RefCell::new(Log::default()));
         let (host, cx) = open_fluent_test_window(cx, |_, _| Host(log.clone()));
-        cx.click_selector("data-table");
+        // Focus the grid by clicking its (non-sortable) header: body rows span
+        // the full width, so a click in the table's centre would hit a row.
+        cx.click_selector("data-header-0");
+        assert!(log.borrow().activated.is_empty());
         cx.type_keys("down");
         assert_eq!(selected(&log).as_deref(), Some("r0"));
         host.update(cx, |_, cx| cx.notify());
@@ -1522,6 +1529,50 @@ mod tests {
         assert!(
             f32::from(bounds.size.height) >= 258.0,
             "expected fill_height table to fill 260px parent, got {bounds:?}"
+        );
+    }
+
+    /// A `fill(true)` column must have the same width in the header and in
+    /// every body row, so the following columns line up (rtbit-fluent
+    /// screenshots: body rows shrank to the columns' `min_w`).
+    #[gpui::test]
+    fn fill_column_has_same_width_in_header_and_body(cx: &mut TestAppContext) {
+        struct WideHost;
+        impl Render for WideHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(800.0)).h(px(300.0)).child(
+                    DataTable::new()
+                        .id("wide-table")
+                        .column(DataColumn::new("n", "Name").width(120.0).fill(true))
+                        .column(DataColumn::new("s", "Size").width(100.0))
+                        .row(DataRow::new("r0", ["Alpha", "1"]))
+                        .row(DataRow::new("r1", ["Beta", "2"])),
+                )
+            }
+        }
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| WideHost);
+        vcx.run_until_parked();
+        let head0 = vcx.selector_bounds("data-header-0").expect("header 0");
+        let head1 = vcx.selector_bounds("data-header-1").expect("header 1");
+        let body0 = vcx.selector_bounds("data-cell-0-0").expect("body 0,0");
+        let body1 = vcx.selector_bounds("data-cell-0-1").expect("body 0,1");
+        let row0 = vcx.selector_bounds("data-row-0").expect("row 0");
+        let header_row_w = f32::from(head0.size.width) + f32::from(head1.size.width);
+        assert!(
+            f32::from(head0.size.width) > 650.0,
+            "fill column should stretch in the header: {head0:?}"
+        );
+        assert!(
+            (f32::from(head0.size.width) - f32::from(body0.size.width)).abs() < 0.5,
+            "fill column width differs: header {head0:?} body {body0:?}"
+        );
+        assert!(
+            (f32::from(head1.origin.x) - f32::from(body1.origin.x)).abs() < 0.5,
+            "second column misaligned: header {head1:?} body {body1:?}"
+        );
+        assert!(
+            (f32::from(row0.size.width) - header_row_w).abs() < 0.5,
+            "body row should span the table width: row {row0:?} header {header_row_w}"
         );
     }
 }

@@ -40,6 +40,7 @@ How to add an entry (whoever lands a change writes its entry, in the same change
 
 - **Data tables and lists.** `SelectableList` and `DataTable` no longer collapse to zero height when `max_body_height` is unset, and `Tree` no longer collapses to zero height inside an auto-height or scrolling parent. `SelectableList`, `DataTable`, and `Tree` now scope their internal `VirtualList` keys by widget id so multiple instances in the same window no longer share scroll/row state.
 - **Data tables and lists.** `DataTable::empty_message` now sets the copy shown when a `Ready` table has no rows (default "No rows") instead of switching the table to the empty state and hiding rows it was given. To force the empty state, use `.state(DataTableState::Empty(message))`.
+- **Data tables and lists.** A `DataColumn::fill(true)` column now has the same width in the `DataTable` header and body rows, so the columns after it line up; body rows previously shrank to the columns' minimum widths.
 - **Application shell.** `FluentApp`'s root container now sets `text_color(colors.on_neutral)` alongside the body text ramp so unstyled text inherits the active theme foreground instead of black.
 
 ## 4.0.0 - 2026-11-27
