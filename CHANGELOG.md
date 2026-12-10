@@ -29,8 +29,12 @@ How to add an entry (whoever lands a change writes its entry, in the same change
 
 ### Added
 
-- **Data tables and lists.** `DataCell::element` renders custom elements inside table cells while keeping `DataCell::text` for accessibility and sorting; `DataTable::on_row_context_menu` and `DataTable::on_column_resize` expose row right-clicks and column-resize widths; `VirtualList::sizing_behavior` and `VirtualList::infer_height` control intrinsic height sizing.
+- **Data tables and lists.** `DataCell::element` renders custom elements inside table cells while keeping `DataCell::text` for accessibility and sorting; `DataTable::on_row_context_menu` and `DataTable::on_column_resize` expose row right-clicks and column-resize widths; `DataColumn::fill` lets a column flex-grow to fill remaining table width; `DataTable::fill_height` opts a table into filling a definite-height parent even when short or empty; `VirtualList::sizing_behavior` and `VirtualList::infer_height` control intrinsic height sizing.
 - **Application shell.** `fluent_app::workspace` constructs a `Workspace` pre-wired with `TitleBar::from_window_title` and `ModalHost`.
+
+### Changed
+
+- **Data tables and lists.** Without `max_body_height` or `fill_height(true)`, `DataTable` and `SelectableList` now size to their row content (clamped to any definite parent height) instead of requesting `h_full()` on an auto-height wrapper. Use `DataTable::fill_height(true)` when a short or empty table should stretch to fill a definite-height or `flex_1` pane.
 
 ### Fixed
 

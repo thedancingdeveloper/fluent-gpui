@@ -435,12 +435,11 @@ impl RenderOnce for SelectableList {
             .w_full()
             .min_h_0()
             .flex_shrink(1.0)
+            .overflow_hidden()
             .child(vlist);
 
         if let Some(height) = self.max_body_height {
-            list = list
-                .h(px(height).min(px(row_height * count as f32)))
-                .overflow_hidden();
+            list = list.h(px(height).min(px(row_height * count as f32)));
         }
 
         root = root.child(list);
@@ -951,5 +950,40 @@ mod focus_tests {
         assert!(snap.iter().any(|l| l.contains("Torrents")));
         assert!(snap.iter().any(|l| l.contains("Settings")));
         assert!(snap.iter().any(|l| l.contains("Error")));
+    }
+
+    #[gpui::test]
+    fn unbounded_list_clamps_to_constrained_parent_and_reveals_last_row(cx: &mut TestAppContext) {
+        struct OverflowHost {
+            selected: usize,
+        }
+        impl Render for OverflowHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(280.0)).h(px(140.0)).child(
+                    SelectableList::new("overflow-list")
+                        .items(
+                            (0..25).map(|i| {
+                                SelectableListItem::new(format!("r{i}"), format!("Row {i}"))
+                            }),
+                        )
+                        .selected_index(self.selected),
+                )
+            }
+        }
+        let (host, vcx) = open_fluent_test_window(cx, |_, _| OverflowHost { selected: 0 });
+        vcx.run_until_parked();
+        let snap = vcx.accessibility_snapshot();
+        assert!(snap.iter().any(|l| l.contains("Row 0")));
+
+        host.update(vcx, |h, cx| {
+            h.selected = 24;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let snap = vcx.accessibility_snapshot();
+        assert!(
+            snap.iter().any(|l| l.contains("Row 24")),
+            "expected reveal to scroll Row 24 into view: {snap:?}"
+        );
     }
 }

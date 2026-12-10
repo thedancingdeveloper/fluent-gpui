@@ -100,7 +100,7 @@ impl DataCell {
 
     /// Render a custom element inside this cell (for example a progress bar,
     /// status badge, or icon + label). [`Self::text`] is still used as the
-    /// cell's accessible label and default sort key.
+    /// cell's accessible label and for `DataTable`'s built-in text sorting.
     pub fn element(
         mut self,
         render: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
@@ -152,6 +152,9 @@ pub struct DataColumn {
     pub title: SharedString,
     /// Public API item.
     pub width: Option<f32>,
+    /// When `true`, this column flex-grows to fill remaining table width with
+    /// [`Self::width`] as its minimum width.
+    pub fill: bool,
     /// Public API item.
     pub sortable: bool,
     /// Public API item.
@@ -167,6 +170,7 @@ impl DataColumn {
             id: id.into(),
             title: title.into(),
             width: None,
+            fill: false,
             sortable: false,
             align: DataCellAlign::Start,
             sort_kind: DataSortKind::Text,
@@ -176,6 +180,13 @@ impl DataColumn {
     /// Public API item.
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width.clamp(48.0, 600.0));
+        self
+    }
+
+    /// Lets this column grow (`flex_1`) to fill remaining table width, using
+    /// [`Self::width`] (or 120px) as its minimum width.
+    pub fn fill(mut self, fill: bool) -> Self {
+        self.fill = fill;
         self
     }
 
@@ -244,6 +255,7 @@ pub struct DataTable {
     selected_id: Option<SharedString>,
     sort: Option<(SharedString, DataSortDirection)>,
     max_body_height: Option<f32>,
+    fill_height: bool,
     on_row_click: Option<RowClickHandler>,
     on_row_select: Option<RowSelectHandler>,
     on_row_extend: Option<RowSelectHandler>,
@@ -291,6 +303,7 @@ impl DataTable {
             selected_id: None,
             sort: None,
             max_body_height: None,
+            fill_height: false,
             on_row_click: None,
             on_row_select: None,
             on_row_extend: None,
@@ -382,6 +395,13 @@ impl DataTable {
     /// Public API item.
     pub fn max_body_height(mut self, height: f32) -> Self {
         self.max_body_height = Some(height);
+        self
+    }
+
+    /// Stretch the table to fill a definite-height or `flex_1` parent even when
+    /// it has few rows or is empty/loading. Ignored when `max_body_height` is set.
+    pub fn fill_height(mut self, fill: bool) -> Self {
+        self.fill_height = fill;
         self
     }
 
@@ -581,7 +601,12 @@ impl RenderOnce for DataTable {
             .flex()
             .flex_col()
             .w_full()
-            .max_h_full()
+            .when(self.fill_height && self.max_body_height.is_none(), |d| {
+                d.h_full()
+            })
+            .when(!(self.fill_height && self.max_body_height.is_none()), |d| {
+                d.max_h_full()
+            })
             .min_h_0()
             .border_1()
             .border_color(colors.stroke_neutral_subtle)
@@ -608,7 +633,11 @@ impl RenderOnce for DataTable {
                 .filter(|_| active_sort)
                 .map(|(_, direction)| direction.toggle())
                 .unwrap_or(DataSortDirection::Ascending);
-            let mut label = div().truncate_label().child(column.title.clone());
+            let mut label = div()
+                .flex_1()
+                .min_w_0()
+                .truncate_label()
+                .child(column.title.clone());
             if active_sort {
                 let arrow = match self.sort.as_ref().map(|(_, direction)| *direction) {
                     Some(DataSortDirection::Ascending) => " ↑",
@@ -627,11 +656,13 @@ impl RenderOnce for DataTable {
             let key_col_id = column.id.clone();
             let resize_handle = div()
                 .id(("data-column-resize", col_idx as u64))
+                .debug_selector(move || format!("data-column-resize-{col_idx}"))
                 .w(px(6.0))
                 .h_full()
                 .flex_none()
                 .cursor_pointer()
                 .on_click(move |_, win, cx| {
+                    cx.stop_propagation();
                     let updated = key_resize_widths.update(cx, |widths, cx| {
                         if let Some(width) = widths.get_mut(resize_index) {
                             *width = (*width + 8.0).clamp(48.0, 600.0);
@@ -696,7 +727,11 @@ impl RenderOnce for DataTable {
                 }
             }
             let width = current_widths.get(col_idx).copied().unwrap_or(120.0);
-            cell = cell.w(px(width)).flex_none();
+            cell = if column.fill {
+                cell.flex_1().min_w(px(width))
+            } else {
+                cell.w(px(width)).flex_none()
+            };
             header = header.child(cell);
         }
 
@@ -777,7 +812,12 @@ impl RenderOnce for DataTable {
                     .unwrap_or_else(|| DataCell::new(""));
                 let align = data_cell.align.unwrap_or(column.align);
                 let cell_content: AnyElement = match data_cell.render.as_ref() {
-                    Some(render) => render(window, cx),
+                    Some(render) => div()
+                        .w_full()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(render(window, cx))
+                        .into_any_element(),
                     None => div()
                         .truncate_label()
                         .child(data_cell.text.clone())
@@ -800,12 +840,17 @@ impl RenderOnce for DataTable {
                     .border_color(colors_for_rows.stroke_neutral_subtle)
                     .child(cell_content);
                 let width = current_widths.get(col_idx).copied().unwrap_or(120.0);
-                cell = cell.w(px(width)).flex_none();
+                cell = if column.fill {
+                    cell.flex_1().min_w(px(width))
+                } else {
+                    cell.w(px(width)).flex_none()
+                };
                 row_el = row_el.child(cell);
             }
 
             row_el.into_any_element()
         };
+        let use_fill = self.fill_height && self.max_body_height.is_none();
         let vlist = VirtualList::new(
             (self.id.clone(), "data-table-virtual-list"),
             count,
@@ -813,16 +858,20 @@ impl RenderOnce for DataTable {
         )
         .row_height(components.list_item_height)
         .reveal(selected_index)
-        .infer_height(self.max_body_height.is_none());
+        .infer_height(!use_fill && self.max_body_height.is_none());
         let mut body = div()
             .id((self.id.clone(), "data-table-body"))
             .flex()
             .flex_col()
             .w_full()
             .min_h_0()
-            .flex_shrink(1.0);
+            .overflow_hidden();
         if let Some(height) = self.max_body_height {
-            body = body.h(px(height)).overflow_hidden();
+            body = body.h(px(height));
+        } else if use_fill {
+            body = body.flex_1();
+        } else {
+            body = body.flex_shrink(1.0);
         }
         body = body.child(vlist);
         // The ring goes on an unclipped wrapper: the table itself is
@@ -833,7 +882,8 @@ impl RenderOnce for DataTable {
                 .flex()
                 .flex_col()
                 .w_full()
-                .max_h_full()
+                .when(use_fill, |d| d.h_full())
+                .when(!use_fill, |d| d.max_h_full())
                 .min_h_0()
                 .child(root.child(body)),
             ring,
@@ -1355,5 +1405,72 @@ mod tests {
         );
         vcx.click_at(mid, MouseButton::Right, gpui::Modifiers::none());
         assert_eq!(*right_clicked.borrow(), vec!["row-1".to_string()]);
+
+        // Clicking the resize handle invokes on_column_resize (+8px) without sorting.
+        vcx.click_selector("data-column-resize-1");
+        assert_eq!(*resized.borrow(), vec![("progress".to_string(), 128.0)]);
+    }
+
+    #[gpui::test]
+    fn unbounded_table_clamps_to_constrained_parent_and_reveals_last_row(cx: &mut TestAppContext) {
+        struct OverflowTableHost {
+            selected: Option<String>,
+        }
+        impl Render for OverflowTableHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let mut table = DataTable::new()
+                    .id("overflow-table")
+                    .column(DataColumn::new("n", "Name").width(160.0).fill(true))
+                    .rows((0..25).map(|i| DataRow::new(format!("r{i}"), [format!("Row {i}")])));
+                if let Some(sel) = &self.selected {
+                    table = table.selected(sel.clone());
+                }
+                div().w(px(340.0)).h(px(140.0)).child(table)
+            }
+        }
+        let (host, vcx) = open_fluent_test_window(cx, |_, _| OverflowTableHost { selected: None });
+        vcx.run_until_parked();
+        let bounds = vcx
+            .selector_bounds("overflow-table")
+            .expect("overflow table painted");
+        assert!(
+            f32::from(bounds.size.height) <= 140.5 && f32::from(bounds.size.height) >= 100.0,
+            "expected clamped height in 140px box, got {bounds:?}"
+        );
+        host.update(vcx, |h, cx| {
+            h.selected = Some("r24".to_string());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let snap = vcx.accessibility_snapshot();
+        assert!(
+            snap.iter().any(|l| l.contains("Cell \"Row 24\"")),
+            "expected reveal to scroll Row 24 into view: {snap:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn fill_height_table_fills_definite_parent_even_when_short(cx: &mut TestAppContext) {
+        struct FillHost;
+        impl Render for FillHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(340.0)).h(px(260.0)).child(
+                    DataTable::new()
+                        .id("fill-table")
+                        .fill_height(true)
+                        .column(DataColumn::new("n", "Name").width(160.0))
+                        .row(DataRow::new("r0", ["Only one"])),
+                )
+            }
+        }
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| FillHost);
+        vcx.run_until_parked();
+        let bounds = vcx
+            .selector_bounds("fill-table")
+            .expect("fill table painted");
+        assert!(
+            f32::from(bounds.size.height) >= 258.0,
+            "expected fill_height table to fill 260px parent, got {bounds:?}"
+        );
     }
 }

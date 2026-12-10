@@ -14,9 +14,13 @@ struct VirtualListState {
     count: usize,
     revealed: Option<usize>,
     /// The first layout discards size hints, so the estimate is applied again
-    /// once the list has a viewport.
+    /// once the list has a viewport. Capped so a 0px-height hidden list never
+    /// spins animation frames forever.
     hinted: bool,
+    settle_attempts: u8,
 }
+
+const MAX_SETTLE_ATTEMPTS: u8 = 2;
 
 /// A lazily rendered vertical list over an item count and a row builder.
 ///
@@ -120,6 +124,7 @@ impl RenderOnce for VirtualList {
                 count,
                 revealed: None,
                 hinted: false,
+                settle_attempts: 0,
             }
         });
         let (list_state, settling) = state.update(cx, |state, _| {
@@ -127,6 +132,7 @@ impl RenderOnce for VirtualList {
                 state.list.reset_with_uniform_height(count, px(estimate));
                 state.count = count;
                 state.revealed = None;
+                state.settle_attempts = 0;
             }
             if !state.hinted && state.list.viewport_bounds().size.height > px(0.) {
                 state.list.reset_with_uniform_height(count, px(estimate));
@@ -139,7 +145,12 @@ impl RenderOnce for VirtualList {
                 }
                 state.revealed = self.reveal;
             }
-            (state.list.clone(), !state.hinted && count > 0)
+            let need_settle =
+                !state.hinted && count > 0 && state.settle_attempts < MAX_SETTLE_ATTEMPTS;
+            if need_settle {
+                state.settle_attempts += 1;
+            }
+            (state.list.clone(), need_settle)
         });
         if settling {
             window.request_animation_frame();
@@ -155,9 +166,12 @@ impl RenderOnce for VirtualList {
         if !self.scrollbar {
             return rows.into_any_element();
         }
-        div()
-            .relative()
-            .size_full()
+        let mut wrapper = div().relative().w_full();
+        wrapper = match sizing {
+            ListSizingBehavior::Auto => wrapper.h_full(),
+            ListSizingBehavior::Infer => wrapper.max_h_full(),
+        };
+        wrapper
             .child(rows)
             .child(Scrollbar::new((self.id, "scrollbar"), list_state))
             .into_any_element()
