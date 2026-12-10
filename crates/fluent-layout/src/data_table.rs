@@ -252,6 +252,7 @@ pub struct DataTable {
     columns: Vec<DataColumn>,
     rows: Vec<DataRow>,
     state: DataTableState,
+    empty_message: Option<SharedString>,
     selected_id: Option<SharedString>,
     sort: Option<(SharedString, DataSortDirection)>,
     max_body_height: Option<f32>,
@@ -300,6 +301,7 @@ impl DataTable {
             columns: Vec::new(),
             rows: Vec::new(),
             state: DataTableState::Ready,
+            empty_message: None,
             selected_id: None,
             sort: None,
             max_body_height: None,
@@ -358,9 +360,12 @@ impl DataTable {
         self
     }
 
-    /// Public API item.
+    /// Sets the copy shown when the table is [`DataTableState::Ready`] but has
+    /// no rows (defaults to `"No rows"`). It does not change the state, so a
+    /// table with rows still shows them; use
+    /// `.state(DataTableState::Empty(..))` to force the empty state.
     pub fn empty_message(mut self, message: impl Into<SharedString>) -> Self {
-        self.state = DataTableState::Empty(message.into());
+        self.empty_message = Some(message.into());
         self
     }
 
@@ -742,9 +747,12 @@ impl RenderOnce for DataTable {
             DataTableState::Empty(m) => Some((DataStatusKind::Empty, m.clone())),
             DataTableState::NoResults(m) => Some((DataStatusKind::NoResults, m.clone())),
             DataTableState::Error(m) => Some((DataStatusKind::Error, m.clone())),
-            DataTableState::Ready if rows.is_empty() => {
-                Some((DataStatusKind::Empty, "No rows".into()))
-            }
+            DataTableState::Ready if rows.is_empty() => Some((
+                DataStatusKind::Empty,
+                self.empty_message
+                    .clone()
+                    .unwrap_or_else(|| "No rows".into()),
+            )),
             DataTableState::Ready => None,
         };
         if let Some((kind, message)) = status {
@@ -1295,6 +1303,49 @@ mod tests {
     #[gpui::test]
     fn table_rows_follow_compact_density(cx: &mut TestAppContext) {
         assert_eq!(table_row_height(true, cx), 28.0);
+    }
+
+    struct EmptyMessageHost(Vec<DataRow>);
+
+    impl Render for EmptyMessageHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            DataTable::new()
+                .columns([DataColumn::new("n", "Name").width(160.0)])
+                .rows(self.0.clone())
+                .empty_message(if self.0.is_empty() {
+                    "No torrents yet."
+                } else {
+                    "Empty"
+                })
+        }
+    }
+
+    /// `empty_message` used to force `DataTableState::Empty`, hiding rows that
+    /// were also supplied.
+    #[gpui::test]
+    fn empty_message_does_not_hide_populated_rows(cx: &mut TestAppContext) {
+        let rows = vec![DataRow::new("r0", ["Alpha"]), DataRow::new("r1", ["Beta"])];
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| EmptyMessageHost(rows));
+        vcx.run_until_parked();
+        let snap = vcx.accessibility_snapshot();
+        assert!(
+            snap.iter().any(|l| l.contains("Cell \"Alpha\"")),
+            "{snap:?}"
+        );
+        assert!(snap.iter().any(|l| l.contains("Cell \"Beta\"")), "{snap:?}");
+        assert!(!snap.iter().any(|l| l.contains("Empty: Empty")), "{snap:?}");
+    }
+
+    #[gpui::test]
+    fn empty_message_is_shown_for_a_ready_table_without_rows(cx: &mut TestAppContext) {
+        let (_, vcx) = open_fluent_test_window(cx, |_, _| EmptyMessageHost(Vec::new()));
+        vcx.run_until_parked();
+        let snap = vcx.accessibility_snapshot();
+        assert!(
+            snap.iter().any(|l| l.contains("Empty: No torrents yet.")),
+            "{snap:?}"
+        );
+        assert!(!snap.iter().any(|l| l.contains("No rows")), "{snap:?}");
     }
 
     #[gpui::test]

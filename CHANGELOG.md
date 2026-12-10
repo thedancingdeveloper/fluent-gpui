@@ -34,11 +34,12 @@ How to add an entry (whoever lands a change writes its entry, in the same change
 
 ### Changed
 
-- **Data tables and lists.** Without `max_body_height` or `fill_height(true)`, `DataTable` and `SelectableList` now size to their row content (clamped to any definite parent height) instead of requesting `h_full()` on an auto-height wrapper. Use `DataTable::fill_height(true)` when a short or empty table should stretch to fill a definite-height or `flex_1` pane.
+- **Data tables and lists.** Without `max_body_height`, `SelectableList` now sizes to its row content (clamped to any definite parent height), and so does `Tree`, instead of requesting `h_full()` on an auto-height wrapper; `DataTable` does the same unless `DataTable::fill_height(true)` is set. `fill_height` is a `DataTable` option only: use it when a short or empty table should stretch to fill a definite-height or `flex_1` pane.
 
 ### Fixed
 
-- **Data tables and lists.** `SelectableList` and `DataTable` no longer collapse to zero height when `max_body_height` is unset, and `SelectableList`, `DataTable`, and `Tree` now scope their internal `VirtualList` keys by widget id so multiple instances in the same window no longer share scroll/row state.
+- **Data tables and lists.** `SelectableList` and `DataTable` no longer collapse to zero height when `max_body_height` is unset, and `Tree` no longer collapses to zero height inside an auto-height or scrolling parent. `SelectableList`, `DataTable`, and `Tree` now scope their internal `VirtualList` keys by widget id so multiple instances in the same window no longer share scroll/row state.
+- **Data tables and lists.** `DataTable::empty_message` now sets the copy shown when a `Ready` table has no rows (default "No rows") instead of switching the table to the empty state and hiding rows it was given. To force the empty state, use `.state(DataTableState::Empty(message))`.
 - **Application shell.** `FluentApp`'s root container now sets `text_color(colors.on_neutral)` alongside the body text ramp so unstyled text inherits the active theme foreground instead of black.
 
 ## 4.0.0 - 2026-11-27
