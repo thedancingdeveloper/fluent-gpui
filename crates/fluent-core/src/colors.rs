@@ -345,17 +345,17 @@ impl ColorScheme {
             neutral_foreground_1: states(0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0x5C5C5C),
             neutral_foreground_2: states(0xDEDEDE, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0x5C5C5C),
             neutral_foreground_3: states(0xADADAD, 0xD6D6D6, 0xD6D6D6, 0xD6D6D6, 0x5C5C5C),
-            neutral_background_1: states(0x1C1C1C, 0x3D3D3D, 0x1F1F1F, 0x383838, 0x1C1C1C),
-            neutral_background_2: states(0x141414, 0x333333, 0x141414, 0x2E2E2E, 0x1C1C1C),
-            neutral_background_3: states(0x272727, 0x303030, 0x0A0A0A, 0x2D2D2D, 0x1C1C1C),
+            neutral_background_1: states(0x1F2023, 0x3D3D3D, 0x1F1F1F, 0x383838, 0x1C1C1C),
+            neutral_background_2: states(0x17181B, 0x333333, 0x141414, 0x2E2E2E, 0x1C1C1C),
+            neutral_background_3: states(0x2B2C30, 0x35363B, 0x0A0A0A, 0x313237, 0x1F2023),
             neutral_stroke_1: states(0x666666, 0x757575, 0x6B6B6B, 0x707070, 0x404040),
             neutral_stroke_2: states(0x525252, 0x525252, 0x525252, 0x525252, 0x404040),
-            neutral_stroke_3: states(0x383838, 0x383838, 0x383838, 0x383838, 0x404040),
+            neutral_stroke_3: states(0x3D3E44, 0x3D3E44, 0x3D3E44, 0x3D3E44, 0x404040),
             // --- Fills ---
-            neutral: hex(0x272727),
-            neutral_hover: hex(0x303030),
-            neutral_disabled: hex(0x1C1C1C),
-            neutral_selected: hex(0x2D2D2D),
+            neutral: hex(0x2B2C30),
+            neutral_hover: hex(0x35363B),
+            neutral_disabled: hex(0x1F2023),
+            neutral_selected: hex(0x313237),
 
             // Dark mode uses a muted brand blue (#115EA3)
             accent: hex(0x115EA3),
@@ -368,9 +368,9 @@ impl ColorScheme {
             subtle_disabled: hex(0x1C1C1C),
             subtle_selected: hex(0x222222),
 
-            surface: hex(0x1C1C1C),
-            surface_dim: hex(0x141414),
-            surface_blur_layer: hex(0x292929),
+            surface: hex(0x1F2023),
+            surface_dim: hex(0x17181B),
+            surface_blur_layer: hex(0x2E2F34),
 
             // --- Foregrounds ---
             on_neutral: hex(0xFFFFFF),
@@ -390,7 +390,7 @@ impl ColorScheme {
             stroke_neutral: hex(0x666666),
             stroke_neutral_disabled: hex(0x404040),
             stroke_neutral_dim: hex(0x525252),
-            stroke_neutral_subtle: hex(0x383838),
+            stroke_neutral_subtle: hex(0x3D3E44),
             stroke_accent: hex(0x479EF5),
             focus_ring: hex(0xFFFFFF),
             stroke_focus_outer: hex(0xFFFFFF),
