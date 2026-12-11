@@ -692,13 +692,19 @@ pub(crate) fn separator(env: &MenuRenderEnv) -> AnyElement {
 /// The trailing secondary-text column of a row: its keyboard shortcut.
 pub(crate) fn shortcut_column(shortcut: SharedString, env: &MenuRenderEnv) -> AnyElement {
     let selector = format!("menu-shortcut-{shortcut}");
+    let text_selector = format!("menu-shortcut-text-{shortcut}");
+    // `spacing.xxl` (24px) keeps long labels from crowding the hint (WI-5472).
     div()
         .debug_selector(move || selector.clone())
         .flex_none()
-        .pl(px(env.spacing.xl))
+        .pl(px(env.spacing.xxl))
         .text_ramp(&env.typography.caption)
         .text_color(env.colors.on_subtle_disabled)
-        .child(shortcut)
+        .child(
+            div()
+                .debug_selector(move || text_selector.clone())
+                .child(shortcut),
+        )
         .into_any_element()
 }
 
