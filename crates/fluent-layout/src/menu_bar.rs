@@ -149,6 +149,14 @@ impl MenuBar {
         }
     }
 
+    /// Whether top-level trigger `idx` shows the active background: its menu
+    /// is open, or it is the keyboard-active trigger while the bar is engaged.
+    fn trigger_highlighted(&self, idx: usize, window: &Window) -> bool {
+        let engaged = self.open_index.is_some() || self.focus_handle.is_focused(window);
+        let active = self.active_index.min(self.menus.len().saturating_sub(1));
+        self.open_index == Some(idx) || (engaged && active == idx)
+    }
+
     fn in_window(&self, window: &Window) -> bool {
         self.window_id == Some(window.window_handle().window_id())
     }
@@ -914,7 +922,6 @@ impl Render for MenuBar {
 
         let self_weak = cx.entity().downgrade();
         let open_idx = self.open_index;
-        let active_idx = self.active_index.min(self.menus.len().saturating_sub(1));
         self.window_id = Some(window.window_handle().window_id());
         let show_access_keys = open_idx.is_some() || self.focus_handle.is_focused(window);
 
@@ -939,8 +946,7 @@ impl Render for MenuBar {
             let label = menu_def.label.clone();
             let is_open = open_idx == Some(idx);
             let sw_click = self_weak.clone();
-            let is_active = active_idx == idx;
-            let trigger_bg = if is_open || is_active {
+            let trigger_bg = if self.trigger_highlighted(idx, window) {
                 trigger_active_bg
             } else {
                 bar_bg
@@ -1230,6 +1236,26 @@ mod tests {
                 "MenuItemCheckBox \"Wrap\"".to_string(),
             ]
         );
+    }
+
+    #[gpui::test]
+    fn resting_bar_has_no_stuck_active_trigger(cx: &mut TestAppContext) {
+        let hits = Default::default();
+        let (bar, cx) = keyboard_bar(cx, hits);
+        bar.update_in(cx, |bar, window, _| {
+            assert!(!bar.trigger_highlighted(0, window));
+            assert!(!bar.trigger_highlighted(1, window));
+        });
+        bar.update_in(cx, |bar, window, cx| {
+            bar.activate(window, cx);
+            assert!(bar.trigger_highlighted(0, window));
+            assert!(!bar.trigger_highlighted(1, window));
+        });
+        bar.update_in(cx, |bar, window, cx| {
+            bar.dismiss(window, cx);
+            bar.open_menu(1, false);
+            assert!(bar.trigger_highlighted(1, window));
+        });
     }
 
     fn keyboard_bar<'a>(
