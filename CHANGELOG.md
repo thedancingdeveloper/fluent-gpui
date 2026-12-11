@@ -44,6 +44,7 @@ How to add an entry (whoever lands a change writes its entry, in the same change
 - **Data tables and lists.** `DataTable::empty_message` now sets the copy shown when a `Ready` table has no rows (default "No rows") instead of switching the table to the empty state and hiding rows it was given. To force the empty state, use `.state(DataTableState::Empty(message))`.
 - **Data tables and lists.** A `DataColumn::fill(true)` column now has the same width in the `DataTable` header and body rows, so the columns after it line up; body rows previously shrank to the columns' minimum widths.
 - **Application shell.** `MenuBar` no longer draws its first top-level menu as permanently pressed: the keyboard-active trigger is highlighted only while the bar has focus (after Alt or F10) or a menu is open.
+- **Application shell.** `MenuBar` and context menus now leave 24px (was 16px) between an item's label and its shortcut hint, so long labels such as "Add torrent file…" no longer crowd the shortcut.
 - **Application shell.** `FluentApp`'s root container now sets `text_color(colors.on_neutral)` alongside the body text ramp so unstyled text inherits the active theme foreground instead of black.
 
 ## 4.0.0 - 2026-11-27

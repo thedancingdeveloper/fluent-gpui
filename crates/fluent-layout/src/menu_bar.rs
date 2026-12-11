@@ -640,7 +640,11 @@ impl MenuBar {
                         .child(menu_tree::icon_slot(icon.clone(), fg, env))
                         .child(
                             div()
-                                .flex_1()
+                                .debug_selector({
+                                    let selector = format!("menu-label-{label}");
+                                    move || selector
+                                })
+                                .flex_auto()
                                 .min_w_0()
                                 .overflow_hidden()
                                 .child(menu_tree::label_element(label, true)),
@@ -810,7 +814,7 @@ impl MenuBar {
                         )
                         .child(
                             div()
-                                .flex_1()
+                                .flex_auto()
                                 .min_w_0()
                                 .overflow_hidden()
                                 .child(menu_tree::label_element(label, true)),
@@ -865,7 +869,7 @@ impl MenuBar {
                         .child(menu_tree::icon_slot(icon.clone(), fg, env))
                         .child(
                             div()
-                                .flex_1()
+                                .flex_auto()
                                 .min_w_0()
                                 .overflow_hidden()
                                 .child(menu_tree::label_element(label, true)),
@@ -1511,5 +1515,62 @@ mod tests {
         cx.type_keys("f10");
         crate::roving::test_support::press(cx, "enter");
         bar.read_with(cx, |bar, _| assert_eq!(bar.open_index, Some(0)));
+    }
+
+    #[gpui::test]
+    fn long_label_keeps_gap_before_shortcut(cx: &mut TestAppContext) {
+        let (bar, vcx) = open_fluent_test_window(cx, |_, cx| {
+            MenuBar::new(cx).menu(
+                "File",
+                vec![
+                    ContextMenuItem::action("Add torrent file…", |_, _, _| {}).shortcut("Ctrl+O"),
+                    ContextMenuItem::action("Add torrent from magnet link…", |_, _, _| {})
+                        .shortcut("Ctrl+Shift+O"),
+                ],
+            )
+        });
+        bar.update(vcx, |bar, cx| {
+            bar.open_menu(0, false);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let menu_max = fluent_core::ComponentTokens::default().menu_max_width;
+        for (label, label_sel, column_sel, text_sel) in [
+            (
+                "Add torrent file…",
+                "menu-label-Add torrent file…",
+                "menu-shortcut-Ctrl+O",
+                "menu-shortcut-text-Ctrl+O",
+            ),
+            (
+                "Add torrent from magnet link…",
+                "menu-label-Add torrent from magnet link…",
+                "menu-shortcut-Ctrl+Shift+O",
+                "menu-shortcut-text-Ctrl+Shift+O",
+            ),
+        ] {
+            let label_box = vcx.debug_bounds(label_sel).expect("label bounds");
+            let column = vcx
+                .debug_bounds(column_sel)
+                .expect("shortcut column bounds");
+            let text = vcx.debug_bounds(text_sel).expect("shortcut text bounds");
+            assert!(
+                label_box.right() <= column.left(),
+                "{label}: label {label_box:?} overlaps shortcut {column:?}"
+            );
+            let gap = text.left() - label_box.right();
+            assert!(
+                gap >= gpui::px(24.0),
+                "{label}: only {gap:?} between label and shortcut"
+            );
+            assert!(
+                label_box.size.width > gpui::px(100.0),
+                "{label}: label crushed to {label_box:?}"
+            );
+            assert!(
+                column.right() - label_box.left() <= gpui::px(menu_max),
+                "{label}: popup content exceeds menu_max_width"
+            );
+        }
     }
 }
