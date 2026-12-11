@@ -8,8 +8,8 @@ use crate::{
 use fluent_core::{ThemeProvider as _, TruncateExt as _};
 use fluent_primitives::FluentFocus as _;
 use gpui::{
-    div, prelude::*, px, AnyElement, App, ClickEvent, ElementId, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, RenderOnce, Role, SharedString, Window,
+    div, prelude::*, px, AnyElement, App, ClickEvent, ElementId, Hsla, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, Pixels, Point, RenderOnce, Role, SharedString, Window,
 };
 
 type CellRenderer = Arc<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>;
@@ -17,6 +17,7 @@ type RowClickHandler = Arc<dyn Fn(SharedString, &ClickEvent, &mut Window, &mut A
 type RowSelectHandler = Arc<dyn Fn(SharedString, &mut Window, &mut App) + 'static>;
 type RowContextMenuHandler =
     Arc<dyn Fn(SharedString, &MouseDownEvent, &mut Window, &mut App) + 'static>;
+type HeaderContextMenuHandler = Arc<dyn Fn(Point<Pixels>, &mut Window, &mut App) + 'static>;
 type ColumnResizeHandler = Arc<dyn Fn(SharedString, f32, &mut Window, &mut App) + 'static>;
 type SortHandler =
     Arc<dyn Fn(SharedString, DataSortDirection, &ClickEvent, &mut Window, &mut App) + 'static>;
@@ -254,6 +255,11 @@ pub struct DataTable {
     state: DataTableState,
     empty_message: Option<SharedString>,
     selected_id: Option<SharedString>,
+    selected_ids: Vec<SharedString>,
+    borderless: bool,
+    compact: bool,
+    striped: bool,
+    on_header_context_menu: Option<HeaderContextMenuHandler>,
     sort: Option<(SharedString, DataSortDirection)>,
     max_body_height: Option<f32>,
     fill_height: bool,
@@ -263,6 +269,43 @@ pub struct DataTable {
     on_row_context_menu: Option<RowContextMenuHandler>,
     on_column_resize: Option<ColumnResizeHandler>,
     on_sort: Option<SortHandler>,
+}
+
+/// Row height of a [`DataTable::compact`] desktop grid, in logical pixels.
+pub const COMPACT_ROW_HEIGHT: f32 = 26.0;
+
+/// Width of the leading accent bar on selected rows.
+const SELECTION_BAR_WIDTH: f32 = 2.0;
+
+/// Background of a body row: an accent wash when selected (softer when the
+/// grid is unfocused), a faint tint on odd rows when striped, else `surface`.
+fn row_background(
+    colors: &fluent_core::ColorScheme,
+    selected: bool,
+    focused: bool,
+    striped_odd: bool,
+) -> Hsla {
+    if selected {
+        colors.surface.blend(fluent_core::tint(
+            colors.accent,
+            if focused { 0.16 } else { 0.10 },
+        ))
+    } else if striped_odd {
+        colors
+            .surface
+            .blend(fluent_core::tint(colors.on_neutral, 0.03))
+    } else {
+        colors.surface
+    }
+}
+
+/// Colour of the leading selection bar: accent when focused, muted otherwise.
+fn selection_bar_color(colors: &fluent_core::ColorScheme, focused: bool) -> Hsla {
+    if focused {
+        colors.accent
+    } else {
+        fluent_core::tint(colors.accent, 0.55)
+    }
 }
 
 /// Where a navigation key moves the active row.
@@ -303,6 +346,11 @@ impl DataTable {
             state: DataTableState::Ready,
             empty_message: None,
             selected_id: None,
+            selected_ids: Vec::new(),
+            borderless: false,
+            compact: false,
+            striped: false,
+            on_header_context_menu: None,
             sort: None,
             max_body_height: None,
             fill_height: false,
@@ -384,6 +432,44 @@ impl DataTable {
     /// Public API item.
     pub fn selected(mut self, id: impl Into<SharedString>) -> Self {
         self.selected_id = Some(id.into());
+        self
+    }
+
+    /// Highlights every row whose id is in `ids` (multi-selection, e.g. after
+    /// Ctrl+A or Shift/Ctrl-click). Combines with [`Self::selected`], which
+    /// stays the active row for keyboard navigation.
+    pub fn selected_ids(mut self, ids: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
+        self.selected_ids = ids.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Omits the outer border and corner radius so the table sits flush,
+    /// edge to edge, inside a split pane.
+    pub fn borderless(mut self, borderless: bool) -> Self {
+        self.borderless = borderless;
+        self
+    }
+
+    /// Dense desktop rows ([`COMPACT_ROW_HEIGHT`], 26px) regardless of the
+    /// theme's row density.
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+
+    /// Subtle alternating tint on odd, unselected rows.
+    pub fn striped(mut self, striped: bool) -> Self {
+        self.striped = striped;
+        self
+    }
+
+    /// Called when the user right-clicks the header row, with the click
+    /// position, so callers can show a column-visibility menu.
+    pub fn on_header_context_menu(
+        mut self,
+        handler: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_header_context_menu = Some(Arc::new(handler));
         self
     }
 
@@ -613,9 +699,11 @@ impl RenderOnce for DataTable {
                 d.max_h_full()
             })
             .min_h_0()
-            .border_1()
-            .border_color(colors.stroke_neutral_subtle)
-            .rounded(px(theme.radii.md))
+            .when(!self.borderless, |d| {
+                d.border_1()
+                    .border_color(colors.stroke_neutral_subtle)
+                    .rounded(px(theme.radii.md))
+            })
             .overflow_hidden();
 
         let mut header = div()
@@ -630,6 +718,11 @@ impl RenderOnce for DataTable {
             .bg(colors.surface_dim)
             .border_b_1()
             .border_color(colors.stroke_neutral_subtle);
+        if let Some(handler) = self.on_header_context_menu.clone() {
+            header = header.on_mouse_down(MouseButton::Right, move |ev, win, app| {
+                handler(ev.position, win, app);
+            });
+        }
 
         for (col_idx, column) in self.columns.iter().enumerate() {
             let active_sort = sorted_column_index == Some(col_idx);
@@ -764,15 +857,29 @@ impl RenderOnce for DataTable {
         let count = rows.len();
         let columns = self.columns.clone();
         let selected_id = self.selected_id.clone();
+        let selected_ids = self.selected_ids.clone();
+        let striped = self.striped;
+        let focused = focus.contains_focused(window, cx);
         let on_row_click = self.on_row_click.clone();
         let on_row_context_menu = self.on_row_context_menu.clone();
         let colors_for_rows = colors.clone();
         let spacing_for_rows = spacing;
         let typography_for_rows = typography;
-        let row_height = components.list_item_height;
+        let row_height = if self.compact {
+            COMPACT_ROW_HEIGHT
+        } else {
+            components.list_item_height
+        };
         let build_row = move |idx: usize, window: &mut Window, cx: &mut App| {
             let row = rows[idx].clone();
-            let is_selected = selected_id.as_ref() == Some(&row.id);
+            let is_selected =
+                selected_id.as_ref() == Some(&row.id) || selected_ids.contains(&row.id);
+            let row_bg = row_background(
+                &colors_for_rows,
+                is_selected,
+                focused,
+                striped && idx % 2 == 1,
+            );
             let row_id = row.id.clone();
             let mut row_el = div()
                 .id(("data-row", idx as u64))
@@ -782,15 +889,24 @@ impl RenderOnce for DataTable {
                 .aria_selected(is_selected)
                 .flex()
                 .flex_row()
+                .relative()
                 .w_full()
                 .min_h(px(row_height))
-                .bg(if is_selected {
-                    colors_for_rows.neutral_selected
-                } else {
-                    colors_for_rows.surface
-                })
+                .bg(row_bg)
                 .border_b_1()
                 .border_color(colors_for_rows.stroke_neutral_subtle);
+            if is_selected {
+                row_el = row_el.child(
+                    div()
+                        .debug_selector(move || format!("data-row-indicator-{idx}"))
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(SELECTION_BAR_WIDTH))
+                        .bg(selection_bar_color(&colors_for_rows, focused)),
+                );
+            }
 
             if let Some(handler) = on_row_click.clone() {
                 let click_row_id = row_id.clone();
@@ -798,13 +914,7 @@ impl RenderOnce for DataTable {
                     .cursor_pointer()
                     .hover({
                         let hover = colors_for_rows.neutral_hover;
-                        move |s| {
-                            s.bg(if is_selected {
-                                colors_for_rows.neutral_selected
-                            } else {
-                                hover
-                            })
-                        }
+                        move |s| s.bg(if is_selected { row_bg } else { hover })
                     })
                     .on_click(move |ev, win, app| handler(click_row_id.clone(), ev, win, app));
             }
@@ -868,7 +978,7 @@ impl RenderOnce for DataTable {
             count,
             build_row,
         )
-        .row_height(components.list_item_height)
+        .row_height(row_height)
         .reveal(selected_index)
         .infer_height(!use_fill && self.max_body_height.is_none());
         let mut body = div()
@@ -1574,5 +1684,124 @@ mod tests {
             (f32::from(row0.size.width) - header_row_w).abs() < 0.5,
             "body row should span the table width: row {row0:?} header {header_row_w}"
         );
+    }
+
+    struct GridHost {
+        borderless: bool,
+        compact: bool,
+        striped: bool,
+        header_clicks: Rc<RefCell<Vec<gpui::Point<gpui::Pixels>>>>,
+    }
+
+    impl Render for GridHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let log = self.header_clicks.clone();
+            DataTable::new()
+                .id("grid-table")
+                .column(DataColumn::new("n", "N").width(100.0))
+                .rows((0..5).map(|i| DataRow::new(format!("r{i}"), [format!("{i}")])))
+                .selected("r1")
+                .selected_ids(["r1", "r3"])
+                .borderless(self.borderless)
+                .compact(self.compact)
+                .striped(self.striped)
+                .on_header_context_menu(move |pos, _, _| log.borrow_mut().push(pos))
+        }
+    }
+
+    fn open_grid(
+        cx: &mut TestAppContext,
+        borderless: bool,
+        compact: bool,
+    ) -> (
+        &mut gpui::VisualTestContext,
+        Rc<RefCell<Vec<gpui::Point<gpui::Pixels>>>>,
+    ) {
+        let clicks = Rc::new(RefCell::new(Vec::new()));
+        let log = clicks.clone();
+        let (_, vcx) = open_fluent_test_window(cx, move |_, _| GridHost {
+            borderless,
+            compact,
+            striped: true,
+            header_clicks: log,
+        });
+        vcx.run_until_parked();
+        (vcx, clicks)
+    }
+
+    #[gpui::test]
+    fn borderless_rows_sit_flush_with_the_table_edge(cx: &mut TestAppContext) {
+        let (vcx, _) = open_grid(cx, true, false);
+        let table = vcx.selector_bounds("grid-table").expect("table");
+        let row = vcx.selector_bounds("data-row-0").expect("row");
+        assert_eq!(row.origin.x, table.origin.x);
+        assert_eq!(row.size.width, table.size.width);
+    }
+
+    #[gpui::test]
+    fn bordered_table_insets_rows_by_its_border(cx: &mut TestAppContext) {
+        let (vcx, _) = open_grid(cx, false, false);
+        let table = vcx.selector_bounds("grid-table").expect("table");
+        let row = vcx.selector_bounds("data-row-0").expect("row");
+        assert_eq!(f32::from(row.origin.x - table.origin.x), 1.0);
+    }
+
+    #[gpui::test]
+    fn selected_ids_highlight_every_matching_row(cx: &mut TestAppContext) {
+        let (vcx, _) = open_grid(cx, false, false);
+        for (selector, expected) in [
+            ("data-row-indicator-0", false),
+            ("data-row-indicator-1", true),
+            ("data-row-indicator-2", false),
+            ("data-row-indicator-3", true),
+            ("data-row-indicator-4", false),
+        ] {
+            assert_eq!(
+                vcx.selector_bounds(selector).is_some(),
+                expected,
+                "{selector}"
+            );
+        }
+        let bar = vcx.selector_bounds("data-row-indicator-3").expect("bar");
+        assert_eq!(f32::from(bar.size.width), SELECTION_BAR_WIDTH);
+        let snapshot = vcx.accessibility_snapshot();
+        assert!(
+            snapshot.iter().filter(|n| n.contains("selected")).count() >= 2,
+            "{snapshot:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn compact_rows_are_26px(cx: &mut TestAppContext) {
+        let (vcx, _) = open_grid(cx, false, true);
+        let row = vcx.selector_bounds("data-row-0").expect("row");
+        assert_eq!(f32::from(row.size.height), COMPACT_ROW_HEIGHT);
+    }
+
+    #[test]
+    fn row_background_stripes_and_selection_wash() {
+        let colors = fluent_core::Theme::dark().colors;
+        let plain = row_background(&colors, false, true, false);
+        let stripe = row_background(&colors, false, true, true);
+        let sel = row_background(&colors, true, true, true);
+        let sel_blur = row_background(&colors, true, false, false);
+        assert_eq!(plain, colors.surface);
+        assert_ne!(stripe, plain);
+        assert_ne!(sel, stripe);
+        assert_ne!(sel, sel_blur);
+        assert_eq!(sel.a, 1.0);
+        assert_ne!(
+            selection_bar_color(&colors, true),
+            selection_bar_color(&colors, false)
+        );
+    }
+
+    #[gpui::test]
+    fn header_right_click_reports_position(cx: &mut TestAppContext) {
+        let (vcx, clicks) = open_grid(cx, false, false);
+        let head = vcx.selector_bounds("data-header-0").expect("header");
+        let at = head.center();
+        vcx.click_at(at, MouseButton::Right, gpui::Modifiers::none());
+        assert_eq!(*clicks.borrow(), vec![at]);
     }
 }
