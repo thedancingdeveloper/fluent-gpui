@@ -31,6 +31,7 @@ How to add an entry (whoever lands a change writes its entry, in the same change
 
 - **Data tables and lists.** `DataCell::element` renders custom elements inside table cells while keeping `DataCell::text` for accessibility and sorting; `DataTable::on_row_context_menu` and `DataTable::on_column_resize` expose row right-clicks and column-resize widths; `DataColumn::fill` lets a column flex-grow to fill remaining table width; `DataTable::fill_height` opts a table into filling a definite-height parent even when short or empty; `VirtualList::sizing_behavior` and `VirtualList::infer_height` control intrinsic height sizing.
 - **Application shell.** `fluent_app::workspace` constructs a `Workspace` pre-wired with `TitleBar::from_window_title` and `ModalHost`.
+- **Theme and icons.** The dark theme now uses cool-neutral surfaces with distinct elevation steps for chrome, content canvas, controls and popovers, plus crisper hairline dividers. `FluentAssets` adds built-in `link`, `rss`, `error`, `warning`, `info` and `sync` icons.
 
 ### Changed
 

@@ -42,6 +42,13 @@ const BATTERY: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/200
 const WIFI: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M8 12.5a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM3.5 9.5a6 6 0 0 1 9 0l-1 1a4.5 4.5 0 0 0-7 0zM1.5 7a9 9 0 0 1 13 0l-1 1a7.5 7.5 0 0 0-11 0z"/></svg>"#;
 const SIGNAL: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M2 12h2v2H2zm3-2h2v4H5zm3-3h2v7H8zm3-4h2v11h-2z"/></svg>"#;
 const BLUETOOTH: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M7 1.5 11 5.5 8 8l3 2.5-4 4V9.5L4 12 3 11l4-3-4-3 1-1 3 2.5V1.5zm1.5 2.4v3.2L10 5.5zm0 5.7v3.2l1.5-1.6z"/></svg>"#;
+// --- Desktop client status icons (Fluent System Icons-style, 16x16) ---
+const LINK: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" fill-rule="evenodd" d="M6 4.75H4.5a3.25 3.25 0 0 0 0 6.5H6v-1.5H4.5a1.75 1.75 0 0 1 0-3.5H6zm4 0h1.5a3.25 3.25 0 0 1 0 6.5H10v-1.5h1.5a1.75 1.75 0 0 0 0-3.5H10zM5 7.25h6v1.5H5z"/></svg>"#;
+const RSS: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" fill-rule="evenodd" d="M3.5 11a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM2 6.5A7.5 7.5 0 0 1 9.5 14H8a6 6 0 0 0-6-6zM2 2a12 12 0 0 1 12 12h-1.5A10.5 10.5 0 0 0 2 3.5z"/></svg>"#;
+const ERROR: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" fill-rule="evenodd" d="M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM5.9 5 8 7.1 10.1 5l.9.9L8.9 8l2.1 2.1-.9.9L8 8.9 5.9 11l-.9-.9L7.1 8 5 5.9z"/></svg>"#;
+const WARNING: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" fill-rule="evenodd" d="M8 1.5 15 14H1zM7.25 6h1.5v4h-1.5zm0 5h1.5v1.5h-1.5z"/></svg>"#;
+const INFO: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" fill-rule="evenodd" d="M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM7.25 7h1.5v4.5h-1.5zm0-2.5h1.5V6h-1.5z"/></svg>"#;
+const SYNC: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 0 0-4.6 3H1.8a6.5 6.5 0 0 1 10.8-2.6V1.5H14V6H9.5V4.6h2.2A5 5 0 0 0 8 3zm0 10a5 5 0 0 0 4.6-3h1.6a6.5 6.5 0 0 1-10.8 2.6v1.9H2V10h4.5v1.4H4.3A5 5 0 0 0 8 13z"/></svg>"#;
 const SUN: &[u8] = LIGHT;
 const MOON: &[u8] = DARK;
 const VOL: &[u8] = br#"<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" d="M8 2.5v11l-3.5-3H2v-5h2.5zm2.8 1.6c1.3 1 2.2 2.5 2.2 3.9s-.9 2.9-2.2 3.9l-.8-1.2c1-.7 1.5-1.7 1.5-2.7s-.5-2-1.5-2.7zm-1.4 2c.7.5 1.1 1.2 1.1 1.9 0 .7-.4 1.4-1.1 1.9l-.7-1.1c.4-.3.6-.6.6-.8 0-.2-.2-.5-.6-.8z"/></svg>"#;
@@ -130,6 +137,12 @@ impl FluentAssets {
             "icons/zip.svg" => ZIP,
             "icons/pin.svg" => PIN,
             "icons/logo.svg" => LOGO,
+            "icons/link.svg" => LINK,
+            "icons/rss.svg" | "icons/feed.svg" => RSS,
+            "icons/error.svg" | "icons/error_circle.svg" => ERROR,
+            "icons/warning.svg" => WARNING,
+            "icons/info.svg" => INFO,
+            "icons/sync.svg" | "icons/arrow_sync.svg" => SYNC,
             _ => return None,
         })
     }
@@ -286,6 +299,18 @@ mod tests {
                 bytes.is_some_and(|b| b != GENERIC),
                 "{path} falls back to the generic icon"
             );
+        }
+    }
+
+    #[test]
+    fn desktop_client_status_icons_are_specific_builtins() {
+        let assets = FluentAssets::new(None);
+        for name in ["link", "rss", "error", "warning", "info", "sync"] {
+            let path = format!("icons/{name}.svg");
+            let loaded = assets.load(&path).unwrap().unwrap();
+            assert!(!loaded.is_empty(), "{path} is empty");
+            assert!(loaded.starts_with(b"<svg"), "{path} is not an SVG");
+            assert_ne!(&*loaded, GENERIC, "{path} falls back to the generic icon");
         }
     }
 }
