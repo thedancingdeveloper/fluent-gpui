@@ -66,8 +66,9 @@ wildcards = "allow"
 #                               -- BASELINE: examples that predate the rule and
 #                                  still call gpui directly. Shrink this list as
 #                                  they move to fluent-* re-exports; never grow it.
-#   gpui_linux, gpui_macros, gpui_platform, gpui_windows, gpui_wgpu
-#                               -- the vendored zed closure (vendor/zed) crates
+#   gpui-macros, gpui_platform, gpui_platform_linux, gpui_platform_windows,
+#   gpui_renderer_d3d11, gpui_renderer_wgpu
+#                               -- the vendored gpui closure (vendor/zed) crates
 #                                  that depend on gpui directly. They are not
 #                                  exempt: each one is listed by name. Keep this
 #                                  list in step with the vendor tree; a crate
@@ -78,6 +79,7 @@ deny = [
     { crate = "gpui", wrappers = [
         "fluent-core", "fluent-primitives", "fluent-ribbon", "fluent-layout",
         "fluent-app", "fluent-test-utils",
-        "gpui_linux", "gpui_macros", "gpui_platform", "gpui_windows", "gpui_wgpu",
+        "gpui-macros", "gpui_platform", "gpui_platform_linux",
+        "gpui_platform_windows", "gpui_renderer_d3d11", "gpui_renderer_wgpu",
     ] },
 ]
