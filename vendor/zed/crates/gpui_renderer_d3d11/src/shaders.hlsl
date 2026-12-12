@@ -1466,12 +1466,13 @@ VideoFrameVertexOutput video_frame_vertex(uint vertex_id: SV_VertexID, uint inst
     float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
     uint frame_id = batch_start_index + instance_id;
     VideoFrame frame = video_frames[frame_id];
+    float2 position = unit_vertex * frame.bounds.size + frame.bounds.origin;
 
     VideoFrameVertexOutput output;
-    output.position = to_device_position(unit_vertex, frame.bounds);
+    output.position = to_device_position_impl(position);
     output.texture_position = unit_vertex;
     output.frame_id = frame_id;
-    output.clip_distance = distance_from_clip_rect(unit_vertex, frame.bounds, frame.content_mask);
+    output.clip_distance = distance_from_clip_rect_impl(position, frame.content_mask);
     return output;
 }
 
