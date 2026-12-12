@@ -607,10 +607,7 @@ impl Platform for WindowsPlatform {
     }
 
     fn on_high_contrast_change(&self, callback: Box<dyn FnMut()>) {
-        self.0
-            .callbacks
-            .high_contrast_changed
-            .set(Some(callback));
+        self.0.callbacks.high_contrast_changed.set(Some(callback));
     }
 
     fn prevent_idle_sleep(&self, reason: &str) -> Task<Result<ActivityGuard>> {

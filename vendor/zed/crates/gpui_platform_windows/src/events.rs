@@ -433,7 +433,10 @@ impl WindowsWindowInner {
     fn handle_syskeyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
         let scan_code = key_scan_code(lparam);
         let input = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
-            PlatformInput::KeyUp(KeyUpEvent { keystroke, scan_code })
+            PlatformInput::KeyUp(KeyUpEvent {
+                keystroke,
+                scan_code,
+            })
         })?;
         let mut func = self.state.callbacks.input.take()?;
 
@@ -478,7 +481,10 @@ impl WindowsWindowInner {
     fn handle_keyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
         let scan_code = key_scan_code(lparam);
         let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
-            PlatformInput::KeyUp(KeyUpEvent { keystroke, scan_code })
+            PlatformInput::KeyUp(KeyUpEvent {
+                keystroke,
+                scan_code,
+            })
         }) else {
             return Some(1);
         };

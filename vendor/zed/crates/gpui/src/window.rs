@@ -23,9 +23,10 @@ use crate::{
     SpriteAnimationId, StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
     SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
     TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
-    Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowControls, WindowDecorations, WindowInsets, WindowOptions, WindowParams, WindowTextSystem,
-    WindowVisibility, point, prelude::*, px, rems, size, transparent_black,
+    Underline, UnderlineStyle, VideoFilter, VideoTextureId, WindowAppearance,
+    WindowBackgroundAppearance, WindowBounds, WindowControls, WindowDecorations, WindowInsets,
+    WindowOptions, WindowParams, WindowTextSystem, WindowVisibility, point, prelude::*, px, rems,
+    size, transparent_black,
 };
 
 use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
@@ -1636,7 +1637,18 @@ pub struct Window {
     inspector: Option<Entity<Inspector>>,
     #[cfg(feature = "profiler")]
     debug_frame_overlay: crate::debug_overlay::DebugFrameOverlay,
+    video_textures: Rc<RefCell<FxHashMap<VideoTextureId, VideoTexture>>>,
+    next_video_texture_id: Rc<Cell<u64>>,
     pub(crate) a11y: A11y,
+}
+
+const MAX_VIDEO_TEXTURE_DIM: u32 = 8192;
+
+struct VideoTexture {
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+    generation: u64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2837,6 +2849,8 @@ impl Window {
             inspector: None,
             #[cfg(feature = "profiler")]
             debug_frame_overlay: crate::debug_overlay::DebugFrameOverlay::new(),
+            video_textures: Rc::new(RefCell::new(FxHashMap::default())),
+            next_video_texture_id: Rc::new(Cell::new(1)),
             a11y: A11y::new(
                 a11y_active_flag,
                 accessibility_force_disabled,
@@ -6137,6 +6151,104 @@ impl Window {
         Ok(())
     }
 
+    /// Allocate a standalone GPU texture for a video frame.
+    pub fn alloc_video_texture(&mut self, width: u32, height: u32) -> VideoTextureId {
+        let next = self.next_video_texture_id.get();
+        self.next_video_texture_id.set(next + 1);
+        let id = VideoTextureId(next);
+        self.video_textures.borrow_mut().insert(
+            id,
+            VideoTexture {
+                width,
+                height,
+                pixels: Vec::new(),
+                generation: 0,
+            },
+        );
+        id
+    }
+
+    /// Replace the pixels of a video texture.
+    pub fn upload_video_frame(&mut self, id: VideoTextureId, pixels: Vec<u8>) -> Result<()> {
+        let mut textures = self.video_textures.borrow_mut();
+        let Some(texture) = textures.get_mut(&id) else {
+            anyhow::bail!("video texture {} is not allocated", id.0);
+        };
+        let (w, h) = (texture.width, texture.height);
+        if w == 0 || w > MAX_VIDEO_TEXTURE_DIM || h == 0 || h > MAX_VIDEO_TEXTURE_DIM {
+            anyhow::bail!(
+                "video texture {}x{} is outside 1..={} in either dimension",
+                w,
+                h,
+                MAX_VIDEO_TEXTURE_DIM
+            );
+        }
+        let expected = w as usize * h as usize * 4;
+        if pixels.len() != expected {
+            anyhow::bail!(
+                "video frame upload of {} bytes does not match texture {}x{} ({} bytes)",
+                pixels.len(),
+                w,
+                h,
+                expected
+            );
+        }
+        texture.generation += 1;
+        texture.pixels = pixels;
+        Ok(())
+    }
+
+    /// Paint a video texture into the current frame.
+    pub fn paint_video_frame(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        id: VideoTextureId,
+        filter: VideoFilter,
+    ) {
+        use crate::VideoFrame;
+
+        self.invalidator.debug_assert_paint();
+
+        let bounds = self.snap_bounds(bounds);
+        let content_mask = self.snapped_content_mask();
+
+        if let Some(texture) = self.video_textures.borrow().get(&id) {
+            self.next_frame.scene.insert_primitive(VideoFrame {
+                order: 0,
+                pad: 0,
+                texture_id: id.0,
+                opacity: self.element_opacity,
+                filter,
+                bounds,
+                content_mask,
+                corner_radii: corner_radii.scale(self.scale_factor()),
+            });
+
+            use crate::VideoFramePixels;
+            if !texture.pixels.is_empty() {
+                self.next_frame
+                    .scene
+                    .video_frame_pixels
+                    .entry(id.0)
+                    .or_insert_with(|| VideoFramePixels {
+                        width: texture.width,
+                        height: texture.height,
+                        pixels: texture.pixels.as_slice().into(),
+                        generation: texture.generation,
+                    });
+            }
+        }
+
+        self.request_animation_frame();
+    }
+
+    /// Free a video texture. After this call, the id is stale and paint calls
+    /// referencing it are silently skipped.
+    pub fn free_video_texture(&mut self, id: VideoTextureId) {
+        self.video_textures.borrow_mut().remove(&id);
+    }
+
     pub(crate) fn reap_dropped_images(&mut self) {
         self.image_atlas_cache.reap_dropped_images(
             self.sprite_atlas.as_ref(),
@@ -7369,7 +7481,14 @@ impl Window {
         }
 
         if let Some(keystroke) = recognized_keystroke {
-            self.dispatch_keystroke_observers(keystroke, input_preference, None, context_stack, key_down_scan_code(event), cx);
+            self.dispatch_keystroke_observers(
+                keystroke,
+                input_preference,
+                None,
+                context_stack,
+                key_down_scan_code(event),
+                cx,
+            );
         }
     }
 

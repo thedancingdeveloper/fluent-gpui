@@ -3,7 +3,8 @@ use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
 use gpui::{
     AtlasTextureId, Bounds, DevicePixels, GpuSpecs, PaintedPath, PrimitiveBatch, ScaledPixels,
-    Scene, Size, get_gamma_correction_ratios, quad_depth, quad_depth_scale,
+    Scene, Size, VideoFilter, VideoTextureId, get_gamma_correction_ratios, quad_depth,
+    quad_depth_scale,
 };
 use gpui_util::collections::FxHashMap;
 use log::warn;
@@ -131,6 +132,7 @@ struct WgpuPipelines {
     mono_sprites: wgpu::RenderPipeline,
     subpixel_sprites: Option<wgpu::RenderPipeline>,
     poly_sprites: wgpu::RenderPipeline,
+    video_frames: wgpu::RenderPipeline,
     #[allow(dead_code)]
     surfaces: wgpu::RenderPipeline,
     premultiplied_alpha: bool,
@@ -168,6 +170,7 @@ struct InstanceBindings {
     monochrome_sprites: InstanceBinding,
     subpixel_sprites: InstanceBinding,
     polychrome_sprites: InstanceBinding,
+    video_frames: InstanceBinding,
 }
 
 struct WgpuBindGroupLayouts {
@@ -200,10 +203,20 @@ struct WgpuResources {
     pipelines: WgpuPipelines,
     bind_group_layouts: WgpuBindGroupLayouts,
     atlas_sampler: wgpu::Sampler,
+    nearest_sampler: wgpu::Sampler,
     atlas_texture_bind_groups: FxHashMap<AtlasTextureId, CachedTextureBindGroup>,
+    video_textures: FxHashMap<VideoTextureId, VideoTextureGpu>,
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
     instance_data: InstanceData,
+}
+
+struct VideoTextureGpu {
+    generation: u64,
+    width: u32,
+    height: u32,
+    linear_bind_group: wgpu::BindGroup,
+    nearest_bind_group: wgpu::BindGroup,
 }
 
 struct CachedTextureBindGroup {
@@ -1025,6 +1038,19 @@ impl WgpuRendererCore {
             &shader_module,
         );
 
+        let video_frames = create_pipeline(
+            "video_frames",
+            "vs_video_frame",
+            "fs_video_frame",
+            &layouts.globals,
+            &layouts.instances,
+            Some(&layouts.texture),
+            wgpu::PrimitiveTopology::TriangleStrip,
+            &[Some(color_target.clone())],
+            false,
+            &shader_module,
+        );
+
         let surfaces = create_pipeline(
             "surfaces",
             "vs_surface",
@@ -1047,6 +1073,7 @@ impl WgpuRendererCore {
             mono_sprites,
             subpixel_sprites,
             poly_sprites,
+            video_frames,
             surfaces,
             premultiplied_alpha,
         }
@@ -1260,6 +1287,12 @@ impl WgpuRendererCore {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let nearest_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("video_nearest_sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
         let uniform_alignment = device.limits().min_uniform_buffer_offset_alignment as u64;
         let globals_size = std::mem::size_of::<GlobalParams>() as u64;
         let gamma_size = std::mem::size_of::<GammaParams>() as u64;
@@ -1340,7 +1373,9 @@ impl WgpuRendererCore {
                 pipelines,
                 bind_group_layouts,
                 atlas_sampler,
+                nearest_sampler,
                 atlas_texture_bind_groups: FxHashMap::default(),
+                video_textures: FxHashMap::default(),
                 globals_buffer,
                 globals_bind_group,
                 instance_data,
@@ -1610,6 +1645,14 @@ impl WgpuRendererCore {
                             &mut pass,
                         )?;
                     }
+                    PrimitiveBatch::VideoFrames(range) => {
+                        self.draw_video_frames(
+                            &instance_bindings.video_frames,
+                            scene,
+                            range,
+                            &mut pass,
+                        )?;
+                    }
                     // Surfaces are macOS-only for video playback and are not
                     // implemented by the WGPU renderer.
                     PrimitiveBatch::Surfaces(_surfaces) => {}
@@ -1700,6 +1743,11 @@ impl WgpuRendererCore {
                 "polychrome_sprites_bind_group",
                 instance_offset,
                 &scene.polychrome_sprites,
+            )?,
+            video_frames: self.write_instance_binding(
+                "video_frames_bind_group",
+                instance_offset,
+                &scene.video_frames,
             )?,
         })
     }
@@ -1827,6 +1875,188 @@ impl WgpuRendererCore {
                 std::mem::size_of_val(instances),
             )
         }
+    }
+
+    fn create_texture_bind_group_with_sampler(
+        &self,
+        label: &str,
+        texture_view: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        let resources = self.resources();
+        resources
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &resources.bind_group_layouts.texture,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(texture_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(sampler),
+                    },
+                ],
+            })
+    }
+
+    fn draw_video_frames(
+        &mut self,
+        instances: &InstanceBinding,
+        scene: &Scene,
+        range: Range<usize>,
+        pass: &mut wgpu::RenderPass<'_>,
+    ) -> Result<()> {
+        self.sync_video_textures(scene);
+        let frames = &scene.video_frames[range.clone()];
+        let mut run_start = None;
+        let mut run_key = None;
+        for (offset, frame) in frames.iter().enumerate() {
+            let texture_id = VideoTextureId::new(frame.texture_id);
+            let live = self.resources().video_textures.contains_key(&texture_id);
+            let key = live.then_some((texture_id, frame.filter));
+            match (run_start, run_key, key) {
+                (None, _, Some(key)) => {
+                    run_start = Some(offset);
+                    run_key = Some(key);
+                }
+                (Some(_), Some(current), Some(key)) if current == key => {}
+                (Some(start), Some((run_texture, run_filter)), next) => {
+                    self.draw_video_frame_run(
+                        instances,
+                        run_texture,
+                        run_filter,
+                        range.start + start..range.start + offset,
+                        pass,
+                    );
+                    run_start = next.map(|_| offset);
+                    run_key = next;
+                }
+                (None, _, None) => {}
+                _ => unreachable!("video frame run state remains paired"),
+            }
+        }
+        if let (Some(start), Some((texture, filter))) = (run_start, run_key) {
+            self.draw_video_frame_run(
+                instances,
+                texture,
+                filter,
+                range.start + start..range.end,
+                pass,
+            );
+        }
+        Ok(())
+    }
+
+    fn sync_video_textures(&mut self, scene: &Scene) {
+        let mut live = FxHashMap::default();
+        for frame in &scene.video_frames {
+            live.insert(frame.texture_id, ());
+            let Some(pixels) = scene.video_frame_pixels.get(&frame.texture_id) else {
+                continue;
+            };
+            let texture_id = VideoTextureId::new(frame.texture_id);
+            let current = self.resources().video_textures.get(&texture_id);
+            if current.is_some_and(|texture| {
+                texture.generation == pixels.generation
+                    && texture.width == pixels.width
+                    && texture.height == pixels.height
+            }) {
+                continue;
+            }
+            let expected_len = pixels.width as usize * pixels.height as usize * 4;
+            if pixels.width == 0 || pixels.height == 0 || pixels.pixels.len() < expected_len {
+                continue;
+            }
+            let texture = self.create_video_texture(pixels);
+            self.resources_mut()
+                .video_textures
+                .insert(texture_id, texture);
+        }
+        self.resources_mut()
+            .video_textures
+            .retain(|id, _| live.contains_key(&id.as_u64()));
+    }
+
+    fn create_video_texture(&self, pixels: &gpui::VideoFramePixels) -> VideoTextureGpu {
+        let resources = self.resources();
+        let texture = resources.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("video_frame"),
+            size: wgpu::Extent3d {
+                width: pixels.width,
+                height: pixels.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        resources.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &pixels.pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(pixels.width * 4),
+                rows_per_image: Some(pixels.height),
+            },
+            wgpu::Extent3d {
+                width: pixels.width,
+                height: pixels.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        VideoTextureGpu {
+            generation: pixels.generation,
+            width: pixels.width,
+            height: pixels.height,
+            linear_bind_group: self.create_texture_bind_group_with_sampler(
+                "video_frame_linear_texture_bind_group",
+                &view,
+                &resources.atlas_sampler,
+            ),
+            nearest_bind_group: self.create_texture_bind_group_with_sampler(
+                "video_frame_nearest_texture_bind_group",
+                &view,
+                &resources.nearest_sampler,
+            ),
+        }
+    }
+
+    fn draw_video_frame_run(
+        &self,
+        instances: &InstanceBinding,
+        texture_id: VideoTextureId,
+        filter: VideoFilter,
+        range: Range<usize>,
+        pass: &mut wgpu::RenderPass<'_>,
+    ) {
+        let resources = self.resources();
+        let Some(texture) = resources.video_textures.get(&texture_id) else {
+            return;
+        };
+        pass.set_pipeline(&resources.pipelines.video_frames);
+        pass.set_bind_group(0, &resources.globals_bind_group, &[]);
+        pass.set_bind_group(1, &instances.bind_group, &[]);
+        let bind_group = match filter {
+            VideoFilter::Linear => &texture.linear_bind_group,
+            VideoFilter::Nearest => &texture.nearest_bind_group,
+        };
+        pass.set_bind_group(2, bind_group, &[]);
+        let start = instances.first_instance + range.start as u32;
+        let end = instances.first_instance + range.end as u32;
+        pass.draw(0..4, start..end);
     }
 
     /// The alignment of an allocation of `byte_len` bytes of `stride`-sized
