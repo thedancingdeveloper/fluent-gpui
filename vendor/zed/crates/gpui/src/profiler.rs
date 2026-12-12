@@ -1,14 +1,17 @@
 //! Profiling utilities for task, frame, and thread performance tracking.
 
 #[cfg(feature = "profiler")]
+use gpui_scheduler::Clock;
+use gpui_scheduler::{Instant, SpawnTime};
+use gpui_util::collections::FxHashMap;
+#[cfg(feature = "profiler")]
 use hdrhistogram::Histogram;
 use itertools::Itertools;
-use scheduler::{Instant, SpawnTime};
 #[cfg(feature = "profiler")]
 use smallvec::SmallVec;
 use std::{
     cell::LazyCell,
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     hash::{DefaultHasher, Hash, Hasher},
     sync::{
         Arc,
@@ -26,6 +29,27 @@ pub mod journal;
 pub use actions::{ActionStatistics, ActionTiming, take_action_stats};
 
 use serde::{Deserialize, Serialize};
+
+/// The system clock, for profiling outside an app, where there's no
+/// scheduler clock to read.
+#[cfg(feature = "profiler")]
+pub(crate) fn system_clock() -> Arc<dyn Clock> {
+    Arc::new(SystemClock)
+}
+
+#[cfg(feature = "profiler")]
+struct SystemClock;
+
+#[cfg(feature = "profiler")]
+impl Clock for SystemClock {
+    fn utc_now(&self) -> gpui_scheduler::SystemTime {
+        gpui_scheduler::SystemTime::now()
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+}
 
 #[cfg(feature = "profiler")]
 use crate::{Action, App, WindowId};
@@ -340,14 +364,14 @@ pub struct ThreadTimingsDelta {
 #[doc(hidden)]
 pub struct ProfilingCollector {
     startup_time: Instant,
-    cursors: HashMap<ThreadId, u64>,
+    cursors: FxHashMap<ThreadId, u64>,
 }
 
 impl ProfilingCollector {
     pub fn new(startup_time: Instant) -> Self {
         Self {
             startup_time,
-            cursors: HashMap::default(),
+            cursors: FxHashMap::default(),
         }
     }
 
@@ -581,8 +605,8 @@ impl ThreadTimings {
         &mut self,
         spawned: SpawnTime,
         location: &'static std::panic::Location<'_>,
+        start: Instant,
     ) {
-        let start = Instant::now();
         self.running = Some(ActiveTiming {
             spawned,
             location,
@@ -590,7 +614,13 @@ impl ThreadTimings {
         });
     }
     #[cfg(not(feature = "profiler"))]
-    pub fn update_running_task(&mut self, _: SpawnTime, _: &'static std::panic::Location<'_>) {}
+    pub fn update_running_task(
+        &mut self,
+        _: SpawnTime,
+        _: &'static std::panic::Location<'_>,
+        _: Instant,
+    ) {
+    }
 
     #[cfg(feature = "profiler")]
     pub fn save_task_timing(&mut self, ended: YieldTime) -> TaskTiming {
@@ -668,17 +698,37 @@ impl Drop for ThreadTimings {
 }
 
 #[doc(hidden)]
+/// Records that the task spawned at `spawned` from `location` started a poll.
+/// Called by the platform dispatchers, whose clock is the system clock.
 pub fn update_running_task(spawned: SpawnTime, location: &'static std::panic::Location<'_>) {
+    update_running_task_at(spawned, location, Instant::now());
+}
+
+/// [`update_running_task`] with the poll's start time read from the clock of
+/// the dispatcher polling it.
+pub(crate) fn update_running_task_at(
+    spawned: SpawnTime,
+    location: &'static std::panic::Location<'_>,
+    start: Instant,
+) {
     #[cfg(feature = "profiler")]
     journal::begin_foreground_turn();
     THREAD_TIMINGS.with(|timings| {
-        timings.lock().update_running_task(spawned, location);
+        timings.lock().update_running_task(spawned, location, start);
     });
 }
 
 #[doc(hidden)]
+/// Records that the poll begun with [`update_running_task`] yielded. Called by
+/// the platform dispatchers, whose clock is the system clock.
 pub fn save_task_timing() {
-    let yielded_at = YieldTime(Instant::now());
+    save_task_timing_at(Instant::now());
+}
+
+/// [`save_task_timing`] with the yield time read from the same clock as the
+/// poll's start.
+pub(crate) fn save_task_timing_at(yielded_at: Instant) {
+    let yielded_at = YieldTime(yielded_at);
     #[cfg(feature = "profiler")]
     {
         let timing = THREAD_TIMINGS.with(|timings| timings.lock().save_task_timing(yielded_at));
@@ -741,7 +791,7 @@ pub(crate) struct TraceGuard;
 
 #[cfg(any(feature = "bench-support", all(test, feature = "profiler")))]
 pub(crate) fn trace_scope() -> TraceGuard {
-    let incremented = TRACE_STATE.fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+    let incremented = TRACE_STATE.try_update(Ordering::AcqRel, Ordering::Acquire, |state| {
         (state & TRACE_SCOPE_COUNT_MASK < TRACE_SCOPE_COUNT_MASK).then_some(state + 1)
     });
     assert!(incremented.is_ok(), "too many active profiler trace scopes");
@@ -751,10 +801,9 @@ pub(crate) fn trace_scope() -> TraceGuard {
 #[cfg(any(feature = "bench-support", all(test, feature = "profiler")))]
 impl Drop for TraceGuard {
     fn drop(&mut self) {
-        let previous_state =
-            TRACE_STATE.fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
-                (state & TRACE_SCOPE_COUNT_MASK > 0).then_some(state - 1)
-            });
+        let previous_state = TRACE_STATE.try_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+            (state & TRACE_SCOPE_COUNT_MASK > 0).then_some(state - 1)
+        });
         match previous_state {
             Ok(1) => clear_trace_buffers(),
             Ok(_) => {}
@@ -955,8 +1004,9 @@ pub struct PresentTiming {
     pub present_start: Instant,
     /// When the platform submission completed.
     pub present_end: Instant,
-    /// The interval since the previous newly drawn frame was submitted, when
-    /// both frames belong to an active animation.
+    /// The interval since the previous animation frame was submitted, when
+    /// both belong to an active animation. Animation frames are newly drawn
+    /// frames and presents that only advance GPU scene animations.
     pub animation_interval: Option<Duration>,
 }
 
@@ -999,7 +1049,7 @@ pub struct FrameDurationSnapshot {
 /// [`RefreshIntervalFrames`]. Each bucket counts values up to and including its
 /// bound; a final bucket counts everything longer.
 #[cfg(feature = "profiler")]
-pub const FRAME_DURATION_BUCKETS_MS: [u64; 9] = [4, 8, 16, 33, 50, 100, 250, 500, 1000];
+pub const FRAME_DURATION_BUCKETS_MS: [u64; 11] = [1, 2, 4, 8, 16, 33, 50, 100, 250, 500, 1000];
 
 /// Upper bounds, in percent of the display's real refresh interval, of the
 /// work-per-frame buckets in [`RefreshIntervalFrames`]. Each bucket counts
@@ -1192,6 +1242,7 @@ enum WindowActivity {
 #[cfg(feature = "profiler")]
 pub struct WindowProfiler {
     window_id: WindowId,
+    clock: Arc<dyn Clock>,
     active_activities: SmallVec<[WindowActivity; 4]>,
     active_actions: SmallVec<[(&'static str, Instant); 2]>,
     dirty_to_present_histogram: Histogram<u64>,
@@ -1204,6 +1255,7 @@ pub struct WindowProfiler {
     mid_draw_events_dropped: u64,
     last_present_at: Option<Instant>,
     animating_at_last_present: bool,
+    throttled_since_present: bool,
     pending_frame: Option<FrameTiming>,
     refresh_interval: Option<Duration>,
     frame_signal_at: Option<Instant>,
@@ -1219,10 +1271,18 @@ pub struct WindowProfiler {
 
 #[cfg(feature = "profiler")]
 impl WindowProfiler {
-    /// Creates a profiler for a window.
+    /// Creates a profiler for a window that measures time with the system
+    /// clock.
     pub fn new(window_id: WindowId) -> anyhow::Result<Self> {
+        Self::with_clock(window_id, system_clock())
+    }
+
+    /// Creates a profiler for a window that measures time with `clock`, the
+    /// clock of the window's app scheduler.
+    pub(crate) fn with_clock(window_id: WindowId, clock: Arc<dyn Clock>) -> anyhow::Result<Self> {
         let profiler = Self {
             window_id,
+            clock,
             active_activities: SmallVec::new(),
             active_actions: SmallVec::new(),
             dirty_to_present_histogram: Histogram::new(3).map_err(|error| {
@@ -1245,6 +1305,7 @@ impl WindowProfiler {
             mid_draw_events_dropped: 0,
             last_present_at: None,
             animating_at_last_present: false,
+            throttled_since_present: false,
             pending_frame: None,
             refresh_interval: None,
             frame_signal_at: None,
@@ -1254,8 +1315,13 @@ impl WindowProfiler {
             draw_phases: DrawPhases::default(),
             nested_view_time: SmallVec::new(),
         };
-        journal::record_frame_pending(window_id, Instant::now());
+        journal::record_frame_pending(window_id, profiler.now());
         Ok(profiler)
+    }
+
+    /// The current time on this profiler's clock.
+    pub(crate) fn now(&self) -> Instant {
+        self.clock.now()
     }
 
     /// Records the beginning of an input dispatch. `kind` names the platform
@@ -1263,7 +1329,7 @@ impl WindowProfiler {
     pub fn begin_input(&mut self, kind: &'static str) {
         journal::begin_foreground_turn();
         self.active_activities.push(WindowActivity::Input {
-            started_at: Instant::now(),
+            started_at: self.now(),
             kind,
         });
     }
@@ -1280,7 +1346,7 @@ impl WindowProfiler {
             journal::record_input(journal::InputTiming {
                 kind,
                 start: started_at,
-                end: Instant::now(),
+                end: self.now(),
                 caused_invalidation,
             });
         }
@@ -1312,8 +1378,9 @@ impl WindowProfiler {
     /// Records the beginning of an action handler.
     pub fn begin_action_handler(&mut self, action: &(dyn Action + 'static), cx: &mut App) {
         journal::begin_foreground_turn();
-        let name = actions::update_running_action(action, cx);
-        self.active_actions.push((name, Instant::now()));
+        let start = self.now();
+        let name = actions::update_running_action(action, start, cx);
+        self.active_actions.push((name, start));
     }
 
     /// Records the end of the current action handler.
@@ -1321,20 +1388,23 @@ impl WindowProfiler {
         // Dual-write to the legacy aggregate store; its single global running
         // slot misbehaves when tests run actions concurrently, which is why
         // the journal entry is tracked here on the window instead.
-        actions::save_action_timing();
+        let end = self.now();
+        actions::save_action_timing(end);
         let Some((name, start)) = self.active_actions.pop() else {
             debug_assert!(false, "action handler must be begun before it ends");
             journal::end_foreground_turn();
             return;
         };
         if !journal::power_interrupted_since(start) {
-            journal::record_action(ActionTiming {
-                name,
-                start,
-                end: Instant::now(),
-            });
+            journal::record_action(ActionTiming { name, start, end });
         }
         journal::end_foreground_turn();
+    }
+
+    /// Records that frame pacing deferred the pending frame, so its latency
+    /// measures the frame rate limit and isn't recorded when it presents.
+    pub fn record_frame_throttled(&mut self) {
+        self.throttled_since_present = true;
     }
 
     /// Records when the frame signal for the frame the next draw will produce
@@ -1352,7 +1422,7 @@ impl WindowProfiler {
     /// Records the beginning of a window draw.
     pub fn begin_draw(&mut self) {
         journal::begin_foreground_turn();
-        let started_at = Instant::now();
+        let started_at = self.now();
         journal::record_frame_pending(self.window_id, started_at);
         self.active_activities
             .push(WindowActivity::Draw { started_at });
@@ -1367,13 +1437,13 @@ impl WindowProfiler {
     /// time to pass to [`WindowProfiler::end_view`].
     pub fn begin_view(&mut self) -> Instant {
         self.nested_view_time.push(Duration::ZERO);
-        Instant::now()
+        self.now()
     }
 
     /// Records the end of a view phase begun at `start`, journaling it when
     /// its own work reached [`VIEW_TIMING_FLOOR`].
     pub fn end_view(&mut self, start: Instant, name: &'static str, phase: ViewPhase) {
-        let end = Instant::now();
+        let end = self.now();
         let duration = end.saturating_duration_since(start);
         let nested = self.nested_view_time.pop().unwrap_or_default();
         if let Some(parent_nested) = self.nested_view_time.last_mut() {
@@ -1402,7 +1472,7 @@ impl WindowProfiler {
             return Duration::ZERO;
         };
 
-        let draw_end = Instant::now();
+        let draw_end = self.now();
         // Taken even when the draw isn't recorded, so a later draw can't claim it.
         let signal_at = self.frame_signal_at.take();
         let dirty_at = dirty_at.filter(|at| journal::frame_sample_is_valid(self.window_id, *at));
@@ -1427,19 +1497,23 @@ impl WindowProfiler {
     /// Records that a frame was presented.
     ///
     /// `next_frame_scheduled` marks the animation state for the interval
-    /// ending at the next newly drawn frame's presentation.
+    /// ending at the next animation frame's presentation. `scene_animating`
+    /// marks a present that advances GPU scene animations, which is an
+    /// animation frame even when nothing was newly drawn.
     pub fn record_present(
         &mut self,
         present_start: Instant,
         present_end: Instant,
         window_active: bool,
         next_frame_scheduled: bool,
+        scene_animating: bool,
     ) {
         self.record_present_at(
             present_start,
             present_end,
             window_active,
             next_frame_scheduled,
+            scene_animating,
         );
     }
 
@@ -1486,9 +1560,12 @@ impl WindowProfiler {
         present_end: Instant,
         window_active: bool,
         next_frame_scheduled: bool,
+        scene_animating: bool,
     ) {
+        let throttled = std::mem::take(&mut self.throttled_since_present);
         let mut responded_to_input = false;
         if let Some(first_input_at) = self.first_input_at.take()
+            && !throttled
             && journal::frame_sample_is_valid(self.window_id, first_input_at)
         {
             responded_to_input = true;
@@ -1509,11 +1586,12 @@ impl WindowProfiler {
             .map(|mut frame| {
                 frame.dirty_at = frame
                     .dirty_at
-                    .filter(|at| journal::frame_sample_is_valid(self.window_id, *at));
+                    .filter(|at| !throttled && journal::frame_sample_is_valid(self.window_id, *at));
                 frame
             });
+        let is_animation_frame = frame.is_some() || scene_animating;
         let animation_interval =
-            if frame.is_some() && self.animating_at_last_present && window_active {
+            if is_animation_frame && self.animating_at_last_present && window_active {
                 self.last_present_at
                     .filter(|at| journal::frame_sample_is_valid(self.window_id, *at))
                     .map(|last_present_at| present_end.duration_since(last_present_at))
@@ -1528,6 +1606,16 @@ impl WindowProfiler {
         };
         journal::record_present(present_timing, frame);
 
+        if is_animation_frame {
+            if let Some(animation_interval) = animation_interval {
+                self.present_interval_histogram
+                    .record(animation_interval.as_nanos() as u64)
+                    .ok();
+            }
+            self.last_present_at = Some(present_end);
+            self.animating_at_last_present = next_frame_scheduled && window_active;
+        }
+
         let Some(frame) = frame else {
             return;
         };
@@ -1541,16 +1629,7 @@ impl WindowProfiler {
         {
             log::error!("failed to record dirty-to-present frame timing: {error}");
         }
-
-        if let Some(animation_interval) = animation_interval {
-            self.present_interval_histogram
-                .record(animation_interval.as_nanos() as u64)
-                .ok();
-        }
         record_frame_event(FrameEvent::Present(present_timing));
-
-        self.last_present_at = Some(present_end);
-        self.animating_at_last_present = next_frame_scheduled && window_active;
     }
 
     fn record_draw_timing(&mut self, timing: FrameTiming) {
@@ -1579,11 +1658,12 @@ impl Drop for WindowProfiler {
 
 // Allow 16MiB of frame event entries.
 #[cfg(feature = "profiler")]
-const MAX_FRAME_TIMINGS: usize = (16 * 1024 * 1024) / core::mem::size_of::<FrameEvent>();
+const MAX_FRAME_TIMINGS: usize =
+    (16 * 1024 * 1024) / core::mem::size_of::<(ThreadId, FrameEvent)>();
 
 #[cfg(feature = "profiler")]
 struct FrameTimings {
-    timings: VecDeque<FrameEvent>,
+    timings: VecDeque<(ThreadId, FrameEvent)>,
     total_pushed: u64,
 }
 
@@ -1607,7 +1687,9 @@ pub fn record_frame_event(event: FrameEvent) {
     if frames.timings.len() >= MAX_FRAME_TIMINGS {
         frames.timings.pop_front();
     }
-    frames.timings.push_back(event);
+    frames
+        .timings
+        .push_back((std::thread::current().id(), event));
     frames.total_pushed += 1;
 }
 
@@ -1616,6 +1698,7 @@ pub fn record_frame_event(event: FrameEvent) {
 #[cfg(feature = "profiler")]
 pub struct FrameTimingCollector {
     cursor: u64,
+    thread: Option<ThreadId>,
 }
 
 #[cfg(feature = "profiler")]
@@ -1631,6 +1714,17 @@ impl FrameTimingCollector {
     pub fn new() -> Self {
         Self {
             cursor: FRAME_TIMINGS.lock().total_pushed,
+            thread: None,
+        }
+    }
+
+    /// Restrict collection to the benchmark foreground thread. Window IDs alone
+    /// cannot distinguish windows belonging to different app contexts.
+    #[cfg(feature = "bench-support")]
+    pub(crate) fn for_current_thread() -> Self {
+        Self {
+            thread: Some(std::thread::current().id()),
+            ..Self::new()
         }
     }
 
@@ -1646,7 +1740,9 @@ impl FrameTimingCollector {
             .timings
             .iter()
             .skip(skip.min(frames.timings.len()))
-            .copied()
+            .filter_map(|(thread, event)| {
+                self.thread.is_none_or(|id| id == *thread).then_some(*event)
+            })
             .collect();
         self.cursor = frames.total_pushed;
         unseen
@@ -1661,12 +1757,15 @@ mod tests {
     #[test]
     fn interruptions_drop_latency_samples_but_hiding_keeps_draw_work() {
         for sleep in [false, true] {
-            let (_journal, _guard) = journal::install_test_foreground_journal(64, 4);
+            let (executor, clock) = journal::test_executor();
+            let (_journal, _guard) = journal::install_test_foreground_journal(64, 4, executor);
             let id = WindowId::from(1);
-            let mut profiler = WindowProfiler::new(id).expect("valid histograms");
-            let old = Instant::now() - Duration::from_secs(1);
+            let mut profiler =
+                WindowProfiler::with_clock(id, clock.clone()).expect("valid histograms");
+            let old = clock.now();
+            clock.advance(Duration::from_secs(1));
             record_test_draw(&mut profiler, old);
-            profiler.record_present_at(old, old, true, true);
+            profiler.record_present_at(old, old, true, true, false);
             profiler.first_input_at = Some(old);
             profiler.pending_input_count = 1;
             profiler.begin_draw();
@@ -1678,8 +1777,8 @@ mod tests {
                 journal::record_window_visibility(id, crate::WindowVisibility::Visible);
             }
             profiler.end_draw(Some(old), 1);
-            let now = Instant::now();
-            profiler.record_present_at(now, now, true, true);
+            let now = clock.now();
+            profiler.record_present_at(now, now, true, true, false);
             assert_eq!(
                 profiler.draw_duration_histogram.len(),
                 if sleep { 1 } else { 2 }
@@ -1687,12 +1786,64 @@ mod tests {
             assert_eq!(profiler.input_latency_histogram.len(), 0);
             assert_eq!(profiler.dirty_to_present_histogram.len(), 1);
             assert_eq!(profiler.present_interval_histogram.len(), 0);
+            clock.advance(Duration::from_millis(1));
             profiler.begin_draw();
-            profiler.end_draw(Some(Instant::now()), 1);
-            let now = Instant::now();
-            profiler.record_present_at(now, now, true, true);
+            profiler.end_draw(Some(clock.now()), 1);
+            let now = clock.now();
+            profiler.record_present_at(now, now, true, true, false);
             assert_eq!(profiler.dirty_to_present_histogram.len(), 2);
         }
+    }
+
+    /// Only view phases whose own time, excluding nested views, reaches
+    /// [`VIEW_TIMING_FLOOR`] are journaled.
+    #[test]
+    fn view_phases_below_the_floor_are_not_journaled() {
+        let (executor, clock) = journal::test_executor();
+        let (journal, _guard) = journal::install_test_foreground_journal(64, 4, executor);
+        let mut collector = journal.collector();
+        let mut profiler =
+            WindowProfiler::with_clock(WindowId::from(1), clock.clone()).expect("valid histograms");
+        let tick = Duration::from_micros(1);
+
+        // A fast phase on its own.
+        let start = profiler.begin_view();
+        clock.advance(VIEW_TIMING_FLOOR - tick);
+        profiler.end_view(start, "Fast", ViewPhase::Paint);
+
+        // A slow child inside a parent whose own time is below the floor,
+        // even though its total time is above it.
+        let parent_start = profiler.begin_view();
+        clock.advance(tick);
+        let child_start = profiler.begin_view();
+        clock.advance(VIEW_TIMING_FLOOR * 2);
+        profiler.end_view(child_start, "SlowChild", ViewPhase::Paint);
+        clock.advance(tick);
+        profiler.end_view(parent_start, "FastParent", ViewPhase::Paint);
+
+        // A phase exactly at the floor.
+        let start = profiler.begin_view();
+        clock.advance(VIEW_TIMING_FLOOR);
+        profiler.end_view(start, "AtFloor", ViewPhase::Prepaint);
+
+        let journaled: Vec<(&str, ViewPhase, Duration)> = collector
+            .collect_unseen()
+            .entries
+            .into_iter()
+            .filter_map(|entry| match entry {
+                journal::ForegroundJournalEntry::Event(journal::ForegroundEvent::View(timing)) => {
+                    Some((timing.name, timing.phase, timing.self_duration))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            journaled,
+            [
+                ("SlowChild", ViewPhase::Paint, VIEW_TIMING_FLOOR * 2),
+                ("AtFloor", ViewPhase::Prepaint, VIEW_TIMING_FLOOR),
+            ]
+        );
     }
 
     #[test]
@@ -1730,7 +1881,8 @@ mod tests {
 
     #[test]
     fn frames_are_split_by_refresh_interval_and_classified() {
-        let (_journal, _guard) = journal::install_test_foreground_journal(64, 4);
+        let (_journal, _guard) =
+            journal::install_test_foreground_journal(64, 4, journal::test_executor().0);
         let mut profiler = WindowProfiler::new(WindowId::from(1)).expect("valid histograms");
         let sixty_hertz = Duration::from_secs(1) / 60;
         let one_hundred_twenty_hertz = Duration::from_secs(1) / 120;
@@ -1816,6 +1968,7 @@ mod tests {
                 at(frame.present_start_ms),
                 at(frame.present_start_ms + 1),
                 true,
+                false,
                 false,
             );
         }
@@ -1930,14 +2083,15 @@ mod tests {
         let mut collector = FrameTimingCollector::new();
 
         record_test_draw(&mut window_profiler, start);
-        window_profiler.record_present_at(start, start, true, true);
+        window_profiler.record_present_at(start, start, true, true, false);
         record_test_draw(&mut window_profiler, start + FRAME);
-        window_profiler.record_present_at(start + FRAME, start + FRAME, true, true);
+        window_profiler.record_present_at(start + FRAME, start + FRAME, true, true, false);
         window_profiler.record_present_at(
             start + FRAME + FRAME / 2,
             start + FRAME + FRAME / 2,
             true,
             true,
+            false,
         );
 
         let present_timings = collector
@@ -1967,6 +2121,33 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "bench-support")]
+    #[test]
+    fn benchmark_collector_ignores_draws_from_other_threads() {
+        let _scope = trace_scope();
+        let window_id = WindowId::from(0xB3AC);
+        let mut local = FrameTimingCollector::for_current_thread();
+        let mut global = FrameTimingCollector::new();
+        let draw = move || {
+            let mut profiler = WindowProfiler::new(window_id).expect("valid histograms");
+            profiler.begin_draw();
+            profiler.end_draw(None, 0);
+        };
+        std::thread::spawn(draw)
+            .join()
+            .expect("draw on another thread");
+        draw();
+        let count = |collector: &mut FrameTimingCollector| {
+            collector
+                .collect_unseen()
+                .into_iter()
+                .filter(|event| event_matches_window(*event, window_id))
+                .count()
+        };
+        assert_eq!(count(&mut local), 1);
+        assert_eq!(count(&mut global), 2);
+    }
+
     #[test]
     fn disabling_tracing_clears_frame_events() {
         let _trace_test_guard = TraceTestGuard::new();
@@ -1984,7 +2165,7 @@ mod tests {
                 .timings
                 .iter()
                 .copied()
-                .any(|event| event_matches_window(event, window_id))
+                .any(|(_, event)| event_matches_window(event, window_id))
         );
 
         set_trace_enabled(false);
@@ -2038,13 +2219,36 @@ mod tests {
         let start = Instant::now();
 
         draw_and_present(&mut window_profiler, start, true, true);
-        window_profiler.record_present_at(start + FRAME / 2, start + FRAME / 2, true, true);
+        window_profiler.record_present_at(start + FRAME / 2, start + FRAME / 2, true, true, false);
         draw_and_present(&mut window_profiler, start + FRAME, true, true);
 
         assert_eq!(window_profiler.present_interval_histogram.len(), 1);
         assert!(
             window_profiler.present_interval_histogram.max() >= (FRAME * 3 / 4).as_nanos() as u64
         );
+    }
+
+    #[test]
+    fn records_intervals_between_presents_of_gpu_scene_animations() {
+        let mut window_profiler =
+            WindowProfiler::new(WindowId::from(10)).expect("window profiler should initialize");
+        let start = Instant::now();
+
+        draw_and_present(&mut window_profiler, start, true, true);
+        // Frames that only advance GPU animations present without drawing.
+        for frame in 1..=3 {
+            let presented_at = start + FRAME * frame;
+            window_profiler.record_present_at(presented_at, presented_at, true, true, true);
+        }
+        assert_eq!(window_profiler.present_interval_histogram.len(), 3);
+        assert!(window_profiler.present_interval_histogram.max() < (FRAME * 2).as_nanos() as u64);
+
+        // The last animation frame ends the animation.
+        let presented_at = start + FRAME * 4;
+        window_profiler.record_present_at(presented_at, presented_at, true, false, true);
+        let presented_at = start + FRAME * 50;
+        window_profiler.record_present_at(presented_at, presented_at, true, true, true);
+        assert_eq!(window_profiler.present_interval_histogram.len(), 4);
     }
 
     #[cfg(feature = "profiler")]
@@ -2073,7 +2277,7 @@ mod tests {
         let present_end = draw_end + Duration::from_millis(6);
 
         record_test_draw(&mut window_profiler, draw_end);
-        window_profiler.record_present_at(present_end, present_end, true, false);
+        window_profiler.record_present_at(present_end, present_end, true, false, false);
 
         let snapshot = window_profiler.frame_duration_snapshot();
         let histogram = snapshot.dirty_to_present_histogram;
@@ -2110,7 +2314,7 @@ mod tests {
         );
         window_profiler.end_input(true);
         record_test_draw(&mut window_profiler, presented_at);
-        window_profiler.record_present_at(presented_at, presented_at, true, false);
+        window_profiler.record_present_at(presented_at, presented_at, true, false, false);
 
         let snapshot = window_profiler.input_latency_snapshot();
         assert_eq!(snapshot.latency_histogram.len(), 1);
@@ -2209,6 +2413,7 @@ mod tests {
             presented_at,
             window_active,
             next_frame_scheduled,
+            false,
         );
     }
 

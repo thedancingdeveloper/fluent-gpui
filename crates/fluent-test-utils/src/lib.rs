@@ -129,7 +129,7 @@ pub trait FluentInteractionExt {
 
 impl FluentInteractionExt for VisualTestContext {
     fn accessibility_snapshot(&mut self) -> Vec<String> {
-        self.activate_accessibility();
+        self.simulate_accessibility_activation();
         self.run_until_parked();
         let json = self.update(|window, cx| {
             window.draw(cx).clear(cx);

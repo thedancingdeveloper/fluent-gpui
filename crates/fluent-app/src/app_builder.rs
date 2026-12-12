@@ -296,7 +296,7 @@ impl FluentApp {
                         cx.new(|cx| ThemeRoot::new(cx, chromed))
                     },
                 )
-                .unwrap();
+                .detach_and_log_err(cx);
 
                 cx.activate(true);
             });

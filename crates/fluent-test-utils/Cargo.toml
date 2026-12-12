@@ -12,4 +12,4 @@ serde_json = { version = "1", features = ["preserve_order"] }
 
 [package.metadata.estate-gpui]
 # Must equal the zed commit in vendor/zed/UPSTREAM.md (scripts/check-zed-rev.sh).
-zed-rev = "ba63a022c9a22ca66d68ef2a8f0bb9b5b0a9984d"
+zed-rev = "29358526635178823e10facbc4c0d1f713deeb0f"

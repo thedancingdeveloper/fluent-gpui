@@ -1,9 +1,9 @@
 use crate::{
-    self as gpui, AbsoluteLength, AlignContent, AlignItems, AlignSelf, BorderStyle, CursorStyle,
-    DefiniteLength, Display, Fill, FlexDirection, FlexWrap, Font, FontFeatures, FontStyle,
-    FontWeight, GridPlacement, GridTemplate, GridTemplateMinSize, Hsla, JustifyContent, Length,
-    Pixels, SharedString, StrikethroughStyle, StyleRefinement, TextAlign, TextOverflow,
-    TextStyleRefinement, UnderlineStyle, WhiteSpace, px, relative, rems,
+    AbsoluteLength, AlignContent, AlignItems, AlignSelf, BorderStyle, CursorStyle, DefiniteLength,
+    Display, Fill, FlexDirection, FlexWrap, Font, FontFeatures, FontStyle, FontWeight,
+    GridPlacement, GridTemplate, GridTemplateMinSize, Hsla, JustifyContent, Length, SharedString,
+    StrikethroughStyle, StyleRefinement, TextAlign, TextOverflow, TextStyleRefinement,
+    UnderlineStyle, WhiteSpace, px, relative, rems,
 };
 pub use gpui_macros::{
     border_style_methods, box_shadow_style_methods, cursor_style_methods, margin_style_methods,
@@ -496,18 +496,6 @@ pub trait Styled: Sized {
         self
     }
 
-    /// Blurs the pixels drawn behind the element by `radius` device pixels and
-    /// tints the result with `tint`. `tint`'s alpha is the tint strength.
-    ///
-    /// Equivalent to `bg(backdrop_blur(radius, tint))`.
-    fn backdrop_blur(mut self, radius: impl Into<Pixels>, tint: impl Into<Hsla>) -> Self
-    where
-        Self: Sized,
-    {
-        self.style().background = Some(crate::backdrop_blur(f32::from(radius.into()), tint).into());
-        self
-    }
-
     /// Sets the border style of the element.
     fn border_dashed(mut self) -> Self {
         self.style().border_style = Some(BorderStyle::Dashed);
@@ -757,14 +745,6 @@ pub trait Styled: Sized {
     /// Sets the opacity of this element and its children.
     fn opacity(mut self, opacity: f32) -> Self {
         self.style().opacity = Some(opacity);
-        self
-    }
-
-    /// Sets the visual scale of this element and its painted descendants.
-    ///
-    /// This does not affect layout or hit testing.
-    fn scale(mut self, scale: f32) -> Self {
-        self.style().scale = Some(scale);
         self
     }
 

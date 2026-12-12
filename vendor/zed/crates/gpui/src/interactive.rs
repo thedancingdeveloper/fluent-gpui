@@ -32,13 +32,6 @@ pub struct KeyDownEvent {
     /// Whether to prefer character input over keybindings for this keystroke.
     /// In some cases, like AltGr on Windows, modifiers are significant for character input.
     pub prefer_character_input: bool,
-
-    /// The platform's physical scancode for the key, when the platform reports one (estate
-    /// patch `key-scan-code`). Windows: the PS/2 set-1 make code from `WM_KEYDOWN`'s `lParam`
-    /// bits 16-23, with `0xE000` added for extended keys (right Ctrl, arrows, ...). Linux
-    /// (X11 and Wayland): the evdev key code, the XKB keycode minus 8. `None` for synthetic
-    /// and simulated input.
-    pub scan_code: Option<u32>,
 }
 
 impl Sealed for KeyDownEvent {}
@@ -54,13 +47,6 @@ impl KeyEvent for KeyDownEvent {}
 pub struct KeyUpEvent {
     /// The keystroke that was released.
     pub keystroke: Keystroke,
-
-    /// The platform's physical scancode for the key, when the platform reports one (estate
-    /// patch `key-scan-code`). Windows: the PS/2 set-1 make code from `WM_KEYUP`'s `lParam`
-    /// bits 16-23, with `0xE000` added for extended keys (right Ctrl, arrows, ...). Linux
-    /// (X11 and Wayland): the evdev key code, the XKB keycode minus 8. `None` for synthetic
-    /// and simulated input.
-    pub scan_code: Option<u32>,
 }
 
 impl Sealed for KeyUpEvent {}
@@ -189,7 +175,7 @@ impl MouseDownEvent {
     pub fn is_focusing(&self) -> bool {
         match self.button {
             MouseButton::Left => true,
-            _ => false,
+            MouseButton::Right | MouseButton::Middle | MouseButton::Navigate(_) => false,
         }
     }
 }
@@ -224,7 +210,7 @@ impl MouseUpEvent {
     pub fn is_focusing(&self) -> bool {
         match self.button {
             MouseButton::Left => true,
-            _ => false,
+            MouseButton::Right | MouseButton::Middle | MouseButton::Navigate(_) => false,
         }
     }
 }
@@ -750,11 +736,31 @@ pub struct FileDragPaths(SmallVec<[(PathBuf, bool); 2]>);
 
 impl FileDragPaths {
     /// Creates a native file-drag payload from paths paired with whether each path is a directory.
+    ///
+    /// Relative paths are resolved against the current working directory, because the
+    /// application receiving the drop would resolve them against its own. Paths that can't be
+    /// resolved, such as empty ones, are left out.
     pub fn new(entries: impl IntoIterator<Item = (PathBuf, bool)>) -> Self {
-        Self(entries.into_iter().collect())
+        Self(
+            entries
+                .into_iter()
+                .filter_map(|(path, is_directory)| {
+                    if path.is_absolute() {
+                        return Some((path, is_directory));
+                    }
+                    match std::path::absolute(&path) {
+                        Ok(path) => Some((path, is_directory)),
+                        Err(error) => {
+                            log::warn!("left out file drag path {path:?}: {error}");
+                            None
+                        }
+                    }
+                })
+                .collect(),
+        )
     }
 
-    /// The dragged paths, each paired with whether it is a directory.
+    /// The dragged paths, each paired with whether it is a directory. Every path is absolute.
     pub fn entries(&self) -> &[(PathBuf, bool)] {
         &self.0
     }
@@ -904,7 +910,20 @@ impl PlatformInput {
     pub fn touch_event(&self) -> Option<&TouchEvent> {
         match self {
             PlatformInput::Touch(event) => Some(event),
-            _ => None,
+            PlatformInput::KeyDown(_)
+            | PlatformInput::KeyUp(_)
+            | PlatformInput::ModifiersChanged(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::MouseUp(_)
+            | PlatformInput::MousePressure(_)
+            | PlatformInput::MouseMove(_)
+            | PlatformInput::MouseExited(_)
+            | PlatformInput::Scroll(_)
+            | PlatformInput::Pinch(_)
+            | PlatformInput::LongPress(_)
+            | PlatformInput::TouchDrag(_)
+            | PlatformInput::BackGesture(_)
+            | PlatformInput::FileDrop(_) => None,
         }
     }
 }
@@ -950,7 +969,7 @@ mod test {
     #[gpui::test]
     fn test_on_events(cx: &mut TestAppContext) {
         let window = cx.update(|cx| {
-            cx.open_window(Default::default(), |_, cx| {
+            cx.open_window_sync(Default::default(), |_, cx| {
                 cx.new(|cx| TestView {
                     saw_key_down: false,
                     saw_action: false,

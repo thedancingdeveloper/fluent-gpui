@@ -11,7 +11,7 @@ use crate::{
     PointRefinement, Rgba, SharedString, Size, SizeRefinement, Styled, TextRun, Window, black, phi,
     point, px, quad, rems, size,
 };
-use collections::HashSet;
+use gpui_util::collections::FxHashSet;
 use refineable::Refineable;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -300,11 +300,6 @@ pub struct Style {
 
     /// The opacity of this element
     pub opacity: Option<f32>,
-
-    /// The visual scale of this element and its painted descendants.
-    ///
-    /// This does not affect layout or hit testing.
-    pub scale: Option<f32>,
 
     /// The grid columns of this element
     /// Roughly equivalent to the Tailwind `grid-cols-<number>`
@@ -609,14 +604,23 @@ impl Eq for HighlightStyle {}
 
 impl Hash for HighlightStyle {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.color.hash(state);
-        self.font_weight.hash(state);
-        self.font_style.hash(state);
-        self.background_color.hash(state);
-        self.underline.hash(state);
-        self.strikethrough.hash(state);
+        let Self {
+            color,
+            font_weight,
+            font_style,
+            background_color,
+            underline,
+            strikethrough,
+            fade_out,
+        } = self;
+        color.hash(state);
+        font_weight.hash(state);
+        font_style.hash(state);
+        background_color.hash(state);
+        underline.hash(state);
+        strikethrough.hash(state);
         state.write_u32(u32::from_be_bytes(
-            self.fade_out.map(|f| f.to_be_bytes()).unwrap_or_default(),
+            fade_out.map(|f| f.to_be_bytes()).unwrap_or_default(),
         ));
     }
 }
@@ -721,10 +725,7 @@ impl Style {
                 Some(color) => match color.tag {
                     BackgroundTag::Solid
                     | BackgroundTag::PatternSlash
-                    | BackgroundTag::Checkerboard
-                    // The blur's border fades against its tint, which is what
-                    // the quad shader composites the blur under.
-                    | BackgroundTag::BackdropBlur => color.solid,
+                    | BackgroundTag::Checkerboard => color.solid,
 
                     BackgroundTag::LinearGradient => color
                         .colors
@@ -817,7 +818,6 @@ impl Default for Style {
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,
-            scale: None,
             grid_rows: None,
             grid_cols: None,
             grid_location: None,
@@ -1013,7 +1013,7 @@ pub fn combine_highlights(
     endpoints.sort_unstable_by_key(|(position, _, _)| *position);
     let mut endpoints = endpoints.into_iter().peekable();
 
-    let mut active_styles = HashSet::default();
+    let mut active_styles = FxHashSet::default();
     let mut ix = 0;
     iter::from_fn(move || {
         while let Some((endpoint_ix, highlight_id, is_start)) = endpoints.peek() {
@@ -1339,13 +1339,11 @@ impl From<Position> for taffy::style::Position {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Styled, blue, green, px, red, yellow};
+    use crate::{blue, green, px, red, yellow};
 
     use super::*;
 
-    use util_macros::perf;
-
-    #[perf]
+    #[test]
     fn test_basic_highlight_style_combination() {
         let style_a = HighlightStyle::default();
         let style_b = HighlightStyle::default();
@@ -1430,7 +1428,7 @@ mod tests {
         );
     }
 
-    #[perf]
+    #[test]
     fn test_combine_highlights() {
         assert_eq!(
             combine_highlights(
@@ -1520,16 +1518,6 @@ mod tests {
     }
 
     #[test]
-    fn scale_refinement_is_applied() {
-        let mut style = Style::default();
-        let refinement = StyleRefinement::default().scale(0.98);
-
-        style.refine(&refinement);
-
-        assert_eq!(style.scale, Some(0.98));
-    }
-
-    #[perf]
     fn test_text_style_refinement() {
         let mut style = Style::default();
         style.refine(&StyleRefinement::default().text_size(px(20.0)));
