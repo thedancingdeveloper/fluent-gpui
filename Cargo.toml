@@ -20,7 +20,7 @@ exclude = ["vendor/zed"]
 
 [workspace.dependencies]
 gpui          = { path = "vendor/zed/crates/gpui" }
-gpui_platform = { path = "vendor/zed/crates/gpui_platform" }
+gpui_platform = { path = "vendor/zed/crates/gpui_platform", features = ["x11", "wayland"] }
 
 fluent-core        = { path = "crates/fluent-core",        version = "4.0.0" }
 fluent-primitives  = { path = "crates/fluent-primitives",  version = "4.0.0" }
