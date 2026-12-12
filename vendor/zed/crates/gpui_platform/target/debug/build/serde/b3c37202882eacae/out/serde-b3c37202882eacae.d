@@ -1,0 +1,14 @@
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform/target/debug/build/serde/b3c37202882eacae/out/serde-b3c37202882eacae.d: /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/lib.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/integer128.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/mod.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/de.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/ser.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform/target/debug/build/serde/49defc8941512eac/out/private.rs
+
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform/target/debug/build/serde/b3c37202882eacae/out/libserde-b3c37202882eacae.rlib: /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/lib.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/integer128.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/mod.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/de.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/ser.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform/target/debug/build/serde/49defc8941512eac/out/private.rs
+
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform/target/debug/build/serde/b3c37202882eacae/out/libserde-b3c37202882eacae.rmeta: /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/lib.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/integer128.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/mod.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/de.rs /cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/ser.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform/target/debug/build/serde/49defc8941512eac/out/private.rs
+
+/cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/lib.rs:
+/cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/integer128.rs:
+/cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/mod.rs:
+/cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/de.rs:
+/cache/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.230/src/private/ser.rs:
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform/target/debug/build/serde/49defc8941512eac/out/private.rs:
+
+# env-dep:OUT_DIR=/home/vogt/Working/session/vendor/zed/crates/gpui_platform/target/debug/build/serde/49defc8941512eac/out

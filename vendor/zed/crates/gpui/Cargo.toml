@@ -1,57 +1,53 @@
 [package]
 name = "gpui"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
-authors = ["Nathan Sobo <nathan@zed.dev>"]
 description = "Zed's GPU-accelerated UI framework"
-repository = "https://github.com/zed-industries/zed"
-publish = true
+repository = "https://github.com/zed-industries/gpui"
+publish = false
 license = "Apache-2.0"
 homepage = "https://gpui.rs"
 readme = "README.md"
 keywords = ["desktop", "gui", "immediate"]
 categories = ["gui"]
-autobenches = false
+# The examples load this at runtime; it is most of the packaged size.
+exclude = ["examples/image/black-cat-typing.gif"]
 
 
 [features]
 default = ["font-kit", "wayland", "x11", "windows-manifest"]
 test-support = [
+    "headless-renderer",
     "bench_metrics?/test-support",
-    "collections/test-support",
     "http_client/test-support",
     "wayland",
     "x11",
     "proptest",
+    "dep:env_logger",
     "dep:futures-concurrency",
     "dep:postage",
     "dep:web-time",
 ]
-bench-support = ["profiler", "dep:criterion", "dep:bench_metrics"]
+bench-support = ["headless-renderer", "profiler", "dep:criterion", "dep:bench_metrics"]
 # Preserve the published feature name while consumers migrate to `bench-support`.
 bench = ["bench-support"]
 inspector = ["gpui_macros/inspector"]
 # Tracks every entity handle so tests can assert nothing leaked. Also enabled
 # by setting `GPUI_LEAK_DETECTION` when building; see `build.rs`.
 leak-detection = []
+# `PlatformHeadlessRenderer`, which renderer tests and benchmarks draw scenes with.
+headless-renderer = []
 font-kit = []
 wayland = []
-x11 = [
-    "scap?/x11",
-]
-screen-capture = [
-    "scap",
-]
+x11 = []
 windows-manifest = ["dep:embed-resource"]
 profiler = ["dep:hdrhistogram"]
 stacker = ["dep:stacksafe"]
-# Estate patch WI-1432: expose `warmup_svg_font_db` to prime the usvg font DB.
-svg-font-warmup = []
 hot-reload = [
+    "dep:async-io",
     "dep:async-tungstenite",
     "dep:dioxus-cli-config",
     "dep:dioxus-devtools-types",
-    "dep:smol",
     "dep:subsecond",
 ]
 
@@ -59,124 +55,123 @@ hot-reload = [
 path = "src/gpui.rs"
 
 [dependencies]
-accesskit = { version = "0.24.0", features = ["enumn"] }
+accesskit = { features = ["enumn"], version = "0.25.2" }
 anyhow = { version = "1.0.86" }
-async-task = { version = "4.7" }
+async-task = { version = "4.8.0" }
 backtrace = { version = "0.3" }
 bitflags = { version = "2.6.0" }
 
-collections = { path = "../collections" }
-bench_metrics = { path = "../bench_metrics", optional = true }
-criterion = { version = "0.8.2", features = ["html_reports"], optional = true }
-derive_more = { version = "2.1", features = ["deref", "deref_mut", "from_str", "add", "add_assign", "mul", "mul_assign", "not"] }
-etagere = { version = "0.2" }
+bench_metrics = { path = "../bench_metrics", package = "gpui_bench_metrics", optional = true }
+criterion = { features = ["html_reports"], version = "0.8.2", optional = true }
+derive_more = { features = ["deref", "deref_mut", "from_str", "add", "add_assign", "mul", "mul_assign", "not"], version = "2.1" }
+env_logger = { version = "0.11", optional = true }
+etagere = { version = "0.3" }
 futures = { version = "0.3.34" }
 futures-concurrency = { version = "7.7.1", optional = true }
-gpui_macros = { path = "../gpui_macros" }
+gpui_macros = { path = "../gpui_macros", package = "gpui-macros" }
 gpui_shared_string = { path = "../gpui_shared_string" }
-http_client = { path = "../http_client" }
-icu_segmenter = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
-image = { version = "0.25.1", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"] }
+http_client = { path = "../http_client", package = "gpui_http_client" }
+icu_properties = { default-features = false, features = ["compiled_data"], version = "2.4.0" }
+icu_segmenter = { default-features = false, features = ["compiled_data"], version = "2.3.0" }
+image = { default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"], version = "0.25.1" }
 inventory = { version = "0.3.19" }
 itertools = { version = "0.14.0" }
-log = { version = "0.4", default-features = false, features = ["std"] }
+jiff = { version = "1" }
+log = { default-features = false, features = ["std"], version = "0.4" }
 num_cpus = "1.13"
 parking = "2.0.0"
 parking_lot = { version = "0.12.1" }
-postage = { version = "0.5", default-features = false, features = ["blocking"], optional = true }
-proptest = { version = "1.12.0", features = ["attr-macro"], optional = true }
-chrono = { version = "0.4", default-features = true, features = ["std", "serde"] }
+postage = { default-features = false, version = "0.5", features = ["blocking"], optional = true }
+proptest = { features = ["attr-macro"], version = "1.12.0", optional = true }
 profiling = { version = "1" }
-rand = { version = "0.9", default-features = false, features = ["std", "std_rng", "os_rng", "small_rng", "thread_rng"] }
+rand = { default-features = false, features = ["std", "std_rng", "os_rng", "small_rng", "thread_rng"], version = "0.9" }
 raw-window-handle = { version = "0.6" }
-regex = { version = "1.5", default-features = true, features = ["std", "perf"] }
-refineable = { path = "../refineable" }
-scheduler = { path = "../scheduler" }
-resvg = { version = "0.46.0", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
-usvg = { version = "0.46.0", default-features = false }
+refineable = { path = "../refineable", package = "gpui_refineable" }
+gpui_scheduler = { path = "../gpui_scheduler" }
+resvg = { default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"], version = "0.49" }
+usvg = { default-features = false, features = ["svgz"], version = "0.49" }
 ttf-parser = "0.25"
-schemars = { version = "1.0", default-features = false, features = ["std", "indexmap2", "derive"] }
+schemars = { default-features = false, features = ["std", "indexmap2", "derive"], version = "1.0" }
 seahash = "4.1"
-serde = { version = "1.0", features = ["rc", "derive"] }
-serde_json = { version = "1.0.144", features = ["preserve_order", "raw_value"] }
+serde = { features = ["rc", "derive"], version = "1.0" }
+serde_json = { features = ["preserve_order", "raw_value"], version = "1.0.144" }
 slotmap = { version = "1.0.6" }
-smallvec = { version = "1.6", features = ["union", "const_new"] }
+smallvec = { features = ["union", "const_new"], version = "1.6" }
 stacksafe = { version = "1.0", optional = true }
-strum = { version = "0.28", features = ["derive"] }
-sum_tree = { path = "../sum_tree" }
-taffy = { version = "=0.15.0", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "float_layout", "content_size"] }
+strum = { features = ["derive"], version = "0.28" }
+sum_tree = { path = "../sum_tree", package = "gpui_sum_tree" }
+taffy = { default-features = false, version = "=0.16.1", features = ["std", "taffy_tree", "flexbox", "grid", "block_layout"] }
 thiserror = { version = "2.0.12" }
 unicode-segmentation = { version = "1.10" }
 gpui_util = { path = "../gpui_util" }
-hdrhistogram = { version = "7", default-features = false, optional = true }
+hdrhistogram = { default-features = false, version = "7", optional = true }
 waker-fn = "1.2.0"
-lyon = "1.0"
+lyon_path = "1.0.19"
 pin-project = "1.1.10"
-spin = { version = "0.10", default-features = false, features = ["mutex", "spin_mutex", "lock_api"] }
+spin = { default-features = false, features = ["mutex", "spin_mutex", "lock_api"], version = "0.10" }
+tiny-skia-path = "0.12"
 url = { version = "2.2" }
-uuid = { version = "1.1", features = ["serde", "v4"] }
+uuid = { features = ["serde", "v4"], version = "1.1" }
 web-time = { version = "1.1.0", optional = true }
 heapless = { version = "0.9.2" }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
-async-channel = { version = "2.5", default-features = false }
+async-channel = { default-features = false, version = "2.5" }
 
 [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
-async-channel = { version = "2.5", default-features = false, features = ["std"] }
+async-channel = { default-features = false, version = "2.5", features = ["std"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-pollster = { version = "0.4.0" }
+pollster = { version = "1.0.3" }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", target_os = "ios"))'.dependencies]
+async-io = { version = "2.6", optional = true }
 async-tungstenite = { version = "0.33", optional = true }
 dioxus-cli-config = { version = "=0.7.10", optional = true }
 dioxus-devtools-types = { version = "=0.7.10", optional = true }
-smol = { version = "2.0", optional = true }
 subsecond = { version = "=0.7.10", optional = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 getrandom = { version = "0.3.4", features = ["wasm_js"] }
-uuid = { version = "1.1", features = ["serde", "js"] }
+uuid = { features = ["serde", "js"], version = "1.1" }
+jiff = { version = "1", features = ["js"] }
 
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
-objc2-core-foundation = { version = "=0.3.2", default-features = false }
-objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+objc2-core-foundation = { default-features = false, version = "=0.3.2" }
+objc2-core-video = { default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"], version = "=0.3.2" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-log = { version = "0.4", default-features = false, features = ["std"] }
+log = { default-features = false, features = ["std"], version = "0.4" }
 objc2 = { version = "0.6", optional = true }
 objc2-metal = { version = "0.3", optional = true }
-
-[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "windows"))'.dependencies]
-scap = { git = "https://github.com/zed-industries/scap", rev = "b5c86ec58dd4b6b7732bf6ac8be03d6b1f190a82", default-features = false, package = "zed-scap", version = "0.0.8-zed", optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 libc = { version = "0.2" }
 
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_WindowsProgramming"] }
+windows = { features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_WindowsProgramming"], version = "0.62" }
 
 
 [dev-dependencies]
 backtrace = { version = "0.3" }
-collections = { path = "../collections", features = ["test-support"] }
 env_logger = { version = "0.11" }
 futures-concurrency = { version = "7.7.1" }
-postage = { version = "0.5", default-features = false, features = ["blocking"] }
+postage = { default-features = false, version = "0.5", features = ["blocking"] }
 web-time = { version = "1.1.0" }
-gpui_platform = { path = "../gpui_platform", features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { path = "../gpui_platform", default-features = false, features = ["font-kit", "wayland", "x11"] }
 gpui_util = { path = "../gpui_util" }
-lyon = { version = "1.0", features = ["extra"] }
-rand = { version = "0.9", default-features = true, features = ["std", "std_rng", "os_rng"] }
-scheduler = { path = "../scheduler", features = ["test-support"] }
-util_macros = { path = "../util_macros" }
+lyon_extra = "1.1.0"
+rand = { default-features = true, features = ["std", "std_rng", "os_rng"], version = "0.9" }
+gpui_scheduler = { path = "../gpui_scheduler", features = ["test-support"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
-http_client = { path = "../http_client", features = ["test-support"] }
-proptest = { version = "1.12.0", features = ["attr-macro"] }
-reqwest_client = { path = "../reqwest_client", features = ["test-support"] }
+http_client = { path = "../http_client", package = "gpui_http_client", features = ["test-support"] }
+proptest = { features = ["attr-macro"], version = "1.12.0" }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = { version = "0.6" }
 
 [target.'cfg(target_family = "wasm")'.dev-dependencies]
 wasm-bindgen = { version = "0.2.120" }
@@ -191,7 +186,14 @@ ignored = [
     "objc2",
     "objc2-metal",
 ]
-ignored-paths = ["src/_ownership_and_data_flow.rs", "benches/focus_cleanup.rs"]
+
+[[example]]
+name = "native_view"
+path = "examples/native_view.rs"
+
+[[example]]
+name = "native_view_appkit_field"
+path = "examples/native_view_appkit_field.rs"
 
 [[example]]
 name = "hello_world"
@@ -220,14 +222,6 @@ path = "examples/window_movable.rs"
 [[example]]
 name = "opacity"
 path = "examples/opacity.rs"
-
-[[example]]
-name = "video_frame"
-path = "examples/video_frame.rs"
-
-[[example]]
-name = "scale"
-path = "examples/scale.rs"
 
 [[example]]
 name = "pattern"
