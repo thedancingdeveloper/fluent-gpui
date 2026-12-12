@@ -1,8 +1,7 @@
 use fluent_app::FluentApp;
-use fluent_core::gpui;
 use fluent_core::gpui::{
-    actions, div, prelude::*, px, App, Context, Entity, FontWeight, IntoElement, KeyBinding,
-    MouseButton, MouseDownEvent, Render, SharedString, Window,
+    div, prelude::*, px, App, Context, Entity, FontWeight, IntoElement, KeyBinding, MouseButton,
+    MouseDownEvent, Render, SharedString, Window,
 };
 use fluent_core::ThemeProvider as _;
 use fluent_layout::{
@@ -12,7 +11,7 @@ use fluent_layout::{
 };
 use fluent_ribbon::RibbonBar;
 
-actions!(demo_app, [TogglePalette, ToggleLightTheme, ToggleDarkTheme]);
+fluent_core::fluent_actions!(demo_app, [TogglePalette, ToggleLightTheme, ToggleDarkTheme]);
 
 // ---------------------------------------------------------------------------
 // Data model
