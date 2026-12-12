@@ -1,8 +1,9 @@
 # Vendored upstream
 
-fluent-gpui builds on [GPUI](https://gpui.rs), the GPU UI framework from the
-[Zed](https://github.com/zed-industries/zed) editor. Rather than depend on a
-moving upstream, the repository carries a filtered snapshot of Zed `main`.
+fluent-gpui builds on [GPUI](https://gpui.rs), the GPU UI framework originally
+from the [Zed](https://github.com/zed-industries/zed) editor, now maintained as
+a standalone repository at [zed-industries/gpui](https://github.com/zed-industries/gpui).
+Rather than depend on a moving upstream, the repository carries a filtered snapshot.
 
 | Item | What it is |
 |---|---|

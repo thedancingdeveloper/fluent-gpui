@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Vendor the path-dependency closure of zed's ``gpui_platform`` crate.
+"""Vendor the path-dependency closure of ``gpui_platform`` from zed-industries/gpui.
 
-Copies the closure at a given zed commit into ``vendor/zed/crates/<name>`` and
+Copies the closure at a given commit into ``vendor/zed/crates/<name>`` and
 rewrites every ``workspace = true`` inheritance so the crates build outside
-zed's workspace. Idempotent: a second run at the same commit changes nothing.
+the upstream workspace. Idempotent: a second run at the same commit changes
+nothing.
 
 The snapshot this produces is not committed by this script's own task; the
 first snapshot lands separately (WI-1347). Run against a scratch directory to
 check a revision:
 
-    scripts/vendor-zed.py <rev> --zed /path/to/zed --out /tmp/scratch
+    scripts/vendor-zed.py <rev> --gpui /path/to/gpui --out /tmp/scratch
     scripts/vendor-zed.py <rev> --dry-run
 
 See ``vendor/zed/README.md`` for the ``zed-vendor`` pristine-line workflow.
@@ -30,7 +31,7 @@ DEP_SECTIONS = ("dependencies", "dev-dependencies", "build-dependencies")
 # out of the closure, and every dependency on them and feature forwarding to
 # them is removed from the vendored manifests. The code that uses them is
 # behind `cfg(target_os = "macos" | "ios")` / wasm and never compiles here.
-EXCLUDED = ("gpui_macos", "gpui_apple", "gpui_ios", "gpui_web")
+EXCLUDED = ("gpui_platform_macos", "gpui_platform_apple", "gpui_platform_ios", "gpui_platform_web")
 # Features that existed only to forward to an excluded crate, dropped by name.
 # Named, not inferred: a default list can still name a feature whose members
 # were all excluded (`default = ["multithreaded"]`), and that feature must stay.
@@ -191,14 +192,10 @@ def closure(repo: Path, sha: str, workspace: dict) -> list[str]:
 
     Optional dependencies count only when a default feature enables them, and
     dev-dependencies are excluded: they pull in crates nothing links against.
-    ``util`` and ``path`` are pulled in too. They sit behind http_client's
-    non-default ``github-download`` feature, but they are path crates with no
-    version of their own, so a manifest that names them cannot resolve them
-    from crates.io.
     """
     path_of = workspace["path_of"]
     seen: set[str] = set()
-    stack = ["gpui_platform", "util", "path"]
+    stack = ["gpui_platform"]
     while stack:
         name = stack.pop()
         if name in seen or name not in path_of or name in EXCLUDED:
@@ -265,20 +262,30 @@ def concretize(spec: dict, dep: str, workspace: dict, vendored: set[str]) -> str
 
     own = {k: v for k, v in spec.items() if k not in ("workspace", "package")}
     if real in EXCLUDED:
-        # Placeholder; drop_excluded() removes the whole line afterwards.
         return render_value({"path": f"../{real}"})
     if "path" in base and real in vendored:
         merged = {"path": f"../{real}"}
+        for key in ("package", "default-features", "features"):
+            if key in base:
+                merged[key] = base[key]
     else:
-        merged = {k: v for k, v in base.items() if k != "path"}
+        merged = {k: v for k, v in base.items() if k not in ("path", "version")}
+        if "version" in base:
+            merged["version"] = base["version"]
         if "version" not in merged and "git" not in merged:
             sys.exit(
                 f"{real!r} is a path crate outside the closure with no version; "
                 "add it to closure()"
             )
+    if spec.get("package"):
+        merged["package"] = spec["package"]
     for key, value in own.items():
         if key == "features" and "features" in merged:
             merged["features"] = list(dict.fromkeys([*merged["features"], *value]))
+        elif key == "optional":
+            merged[key] = value
+        elif key == "default-features":
+            merged[key] = value
         else:
             merged[key] = value
     return render_value(merged)
@@ -367,18 +374,14 @@ def inherit_line(line: str, workspace: dict, vendored: set[str], package: dict):
     indent = line[: len(line) - len(line.lstrip())]
 
     if stripped == "workspace = true":
-        # A bare member, only valid inside [lints], which is dropped wholesale.
         return None
 
     field = dotted_field(stripped)
-    if field in ("edition", "publish", "license", "rust-version"):
-        if field not in package:
-            sys.exit(f"workspace.package has no {field!r} to fill in")
+    if field is not None and field in package:
         return f"{indent}{field} = {render_value(package[field])}"
 
     dep = dependency_name(stripped)
     if dep is None:
-        # A table opened but not closed on this line belongs to the caller.
         if stripped.endswith("["):
             return None
         if "workspace = true" in stripped:
@@ -440,26 +443,6 @@ def indent_of(line: str) -> str:
 
 
 def block_depth(text: str) -> int:
-    """How many more ``{`` than ``}`` a fragment holds, ignoring braces in strings."""
-    depth = 0
-    in_string = False
-    escaped = False
-    for char in text:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            continue
-        if char == '"':
-            in_string = True
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-    return depth
     """How many more ``{`` than ``}`` a fragment holds, ignoring braces in strings."""
     depth = 0
     in_string = False
@@ -569,8 +552,9 @@ def write_docs(out: Path, sha: str, date: str, names: list[str], workspace: dict
     upstream = (
         "# Upstream\n\n"
         "Generated by `scripts/vendor-zed.py`. Do not edit by hand.\n\n"
-        f"- zed commit: `{sha}`\n"
-        f"- zed commit date: {date}\n"
+        f"- source: `zed-industries/gpui`\n"
+        f"- commit: `{sha}`\n"
+        f"- commit date: {date}\n"
         f"- vendored: {date}\n"
         f"- crates: {len(names)}\n\n"
         f"{listing}\n"
@@ -603,11 +587,12 @@ def write_docs(out: Path, sha: str, date: str, names: list[str], workspace: dict
 def readme(count: int) -> str:
     excluded = ", ".join(f"`{name}`" for name in EXCLUDED)
     return f"""\
-# Vendored zed crates
+# Vendored gpui crates
 
-`crates/` holds the path-dependency closure of zed's `gpui_platform` ({count}
+`crates/` holds the path-dependency closure of `gpui_platform` from
+[zed-industries/gpui](https://github.com/zed-industries/gpui) ({count}
 crates at the revision in `UPSTREAM.md`), copied in by `scripts/vendor-zed.py`.
-The crates are rewritten to build outside zed's workspace: every inherited
+The crates are rewritten to build outside the upstream workspace: every inherited
 workspace field or dependency is replaced by the concrete version or path it
 resolved to, inherited `[lints]` tables are dropped, and `publish` is `false`.
 
@@ -623,7 +608,7 @@ Local patches and upstream snapshots have to stay distinguishable, so the
 snapshot lives on its own graft line, `zed-vendor` (not a git branch):
 
 - `zed-vendor` receives only the script's output. Never land a hand-edit or a
-  patch on it. A re-vendor is `scripts/vendor-zed.py <new-rev> --zed <zed>`
+  patch on it. A re-vendor is `scripts/vendor-zed.py <new-rev> --gpui <clone>`
   run in a clone of `zed-vendor`, then `g commit` and `g land`.
 - The working line (`backlog-1`, which batches to `main`) takes the snapshot
   with `g line merge zed-vendor --into backlog-1`. Patches are ordinary lands
@@ -642,9 +627,9 @@ line is exactly the local patches.
 ## Checking a revision without committing it
 
 ```
-scripts/vendor-zed.py <rev> --zed /path/to/zed --dry-run
-scripts/vendor-zed.py <rev> --zed /path/to/zed --out /tmp/gpui-vendor
-scripts/vendor-zed.py <rev> --zed /path/to/zed --out /tmp/gpui-vendor  # second run: 0 files changed
+scripts/vendor-zed.py <rev> --gpui /path/to/gpui --dry-run
+scripts/vendor-zed.py <rev> --gpui /path/to/gpui --out /tmp/gpui-vendor
+scripts/vendor-zed.py <rev> --gpui /path/to/gpui --out /tmp/gpui-vendor  # second run: 0 files changed
 ```
 
 `--dry-run` lists the crate closure and what would be written without
@@ -690,8 +675,9 @@ def snapshot(path: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("rev", help="zed commit to vendor")
-    parser.add_argument("--zed", type=Path, required=True, help="path to a zed checkout")
+    parser.add_argument("rev", help="commit to vendor from zed-industries/gpui")
+    parser.add_argument("--gpui", "--zed", type=Path, required=True,
+                        dest="gpui", help="path to a zed-industries/gpui checkout")
     parser.add_argument(
         "--out",
         type=Path,
@@ -705,7 +691,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    repo = args.zed.resolve()
+    repo = args.gpui.resolve()
     if not (repo / ".git").exists() and not repo.is_dir():
         sys.exit(f"{repo} is not a directory")
 
