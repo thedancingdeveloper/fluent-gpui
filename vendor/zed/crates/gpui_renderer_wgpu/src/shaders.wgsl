@@ -1495,12 +1495,13 @@ struct VideoFrameVarying {
 fn vs_video_frame(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> VideoFrameVarying {
     let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
     let frame = load_video_frame(instance_id);
+    let position = unit_vertex * vec2<f32>(frame.bounds.size) + frame.bounds.origin;
 
     var out = VideoFrameVarying();
-    out.position = to_device_position(unit_vertex, frame.bounds);
+    out.position = to_device_position_impl(position);
     out.texture_position = unit_vertex;
     out.frame_id = instance_id;
-    out.clip_distances = distance_from_clip_rect(unit_vertex, frame.bounds, frame.content_mask);
+    out.clip_distances = distance_from_clip_rect_impl(position, frame.content_mask);
     return out;
 }
 
