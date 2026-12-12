@@ -1218,6 +1218,27 @@ impl WaylandConnection {
                             }
                         }
                     }
+                    XDPEvent::HighContrast(high_contrast) => {
+                        if let Some(client) = client.0.upgrade() {
+                            let common = client.borrow().common.clone();
+                            let callback = {
+                                let mut common = common.borrow_mut();
+                                if common.high_contrast == high_contrast {
+                                    None
+                                } else {
+                                    common.high_contrast = high_contrast;
+                                    common.callbacks.high_contrast_changed.take()
+                                }
+                            };
+                            if let Some(mut callback) = callback {
+                                callback();
+                                let mut common = common.borrow_mut();
+                                if common.callbacks.high_contrast_changed.is_none() {
+                                    common.callbacks.high_contrast_changed = Some(callback);
+                                }
+                            }
+                        }
+                    }
                 }
             }),
             "failed to register desktop portal source",
@@ -2194,6 +2215,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                             keystroke: keystroke.clone(),
                             is_held: false,
                             prefer_character_input: false,
+                            scan_code: Some(key),
                         });
 
                         state.repeat.current_id += 1;
@@ -2209,6 +2231,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                                     keystroke,
                                     is_held: true,
                                     prefer_character_input: false,
+                                    scan_code: Some(key),
                                 });
                                 let this = this.clone();
                                 move |event_timestamp, _metadata, _| {
@@ -2242,6 +2265,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     wl_keyboard::KeyState::Released if !keysym.is_modifier_key() => {
                         let input = PlatformInput::KeyUp(KeyUpEvent {
                             keystroke: keystroke_from_xkb(keymap_state, state.modifiers, keycode),
+                            scan_code: Some(key),
                         });
 
                         if state.repeat.current_keycode == Some(keycode) {
@@ -2298,6 +2322,7 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
                             },
                             is_held: false,
                             prefer_character_input: false,
+                            scan_code: None,
                         }));
                     } else {
                         window.handle_ime(ImeInput::InsertText(commit_text));

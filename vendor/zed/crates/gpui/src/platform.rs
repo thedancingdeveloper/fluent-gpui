@@ -497,6 +497,14 @@ pub trait Platform: 'static {
 
     fn thermal_state(&self) -> ThermalState;
     fn on_thermal_state_change(&self, callback: Box<dyn FnMut()>);
+
+    /// Returns whether the operating system has enabled high contrast mode.
+    fn high_contrast(&self) -> bool {
+        false
+    }
+    /// Registers a callback invoked when the OS high-contrast setting changes.
+    fn on_high_contrast_change(&self, _callback: Box<dyn FnMut()>) {}
+
     fn prevent_idle_sleep(&self, reason: &str) -> Task<Result<ActivityGuard>>;
 
     /// Returns the operating system's power mode, or [`PowerMode::Unknown`]
