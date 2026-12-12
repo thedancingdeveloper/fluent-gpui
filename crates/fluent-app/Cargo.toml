@@ -6,7 +6,7 @@ license = "Apache-2.0"
 description = "Application entry point for FluentGUI: window chrome, title bar, FluentApp builder"
 repository = "https://github.com/thedancingdeveloper/fluent-gpui"
 homepage = "https://github.com/thedancingdeveloper/fluent-gpui"
-rust-version = "1.99"
+rust-version = "1.100"
 readme = "README.md"
 keywords = ["gui", "fluent", "gpui", "app"]
 categories = ["gui"]
@@ -24,4 +24,4 @@ gpui = { workspace = true, features = ["test-support"] }
 
 [package.metadata.estate-gpui]
 # Must equal the zed commit in vendor/zed/UPSTREAM.md (scripts/check-zed-rev.sh).
-zed-rev = "ba63a022c9a22ca66d68ef2a8f0bb9b5b0a9984d"
+zed-rev = "29358526635178823e10facbc4c0d1f713deeb0f"

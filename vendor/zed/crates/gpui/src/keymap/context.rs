@@ -203,7 +203,12 @@ impl fmt::Display for KeyBindingContextPredicate {
             Self::Descendant(parent, child) => write!(f, "{parent} > {child}"),
             Self::Not(pred) => match pred.as_ref() {
                 Self::Identifier(name) => write!(f, "!{name}"),
-                _ => write!(f, "!({pred})"),
+                Self::Equal(..)
+                | Self::NotEqual(..)
+                | Self::Descendant(..)
+                | Self::Not(_)
+                | Self::And(..)
+                | Self::Or(..) => write!(f, "!({pred})"),
             },
             Self::And(..) => self.fmt_joined(f, " && ", LogicalOperator::And, |node| {
                 matches!(node, Self::Or(..))
@@ -266,7 +271,6 @@ impl KeyBindingContextPredicate {
     }
 
     /// Eval a predicate against a set of contexts, arranged from lowest to highest.
-    #[allow(unused)]
     pub fn eval(&self, contexts: &[KeyContext]) -> bool {
         self.eval_inner(contexts, contexts)
     }
@@ -515,7 +519,6 @@ mod tests {
     use core::slice;
 
     use super::*;
-    use crate as gpui;
     use KeyBindingContextPredicate::*;
 
     #[test]

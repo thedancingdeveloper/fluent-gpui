@@ -1,9 +1,12 @@
 [package]
-name = "bench_metrics"
-version = "0.1.0"
+name = "gpui_bench_metrics"
+version = "0.3.0"
 edition = "2024"
 publish = false
 license = "Apache-2.0"
+description = "Criterion measurements beyond wall time, such as hardware counters and allocations"
+repository = "https://github.com/zed-industries/gpui"
+readme = "README.md"
 
 [lib]
 path = "src/bench_metrics.rs"
@@ -14,10 +17,13 @@ test-support = []
 
 [dependencies]
 anyhow = { version = "1.0.86" }
-criterion = { version = "0.8.2", features = ["html_reports"] }
+criterion = { features = ["html_reports"], version = "0.8.2" }
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 perf-event = { package = "perf-event2", version = "0.7.4" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_WindowsProgramming"], version = "0.62" }

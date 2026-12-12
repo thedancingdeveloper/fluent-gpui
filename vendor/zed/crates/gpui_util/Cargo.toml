@@ -1,16 +1,20 @@
 [package]
 name = "gpui_util"
-version = "0.1.0"
+version = "0.3.0"
 publish = false
 edition = "2024"
 license = "Apache-2.0"
+description = "Utilities shared by GPUI crates"
+repository = "https://github.com/zed-industries/gpui"
+readme = "README.md"
 
 [lib]
 doctest = false
 
 [dependencies]
-log = { version = "0.4", default-features = false, features = ["std", "serde"] }
+log = { default-features = false, features = ["std", "serde"], version = "0.4" }
 anyhow = { version = "1.0.86" }
+rustc-hash = { version = "2.1.0" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 which = { version = "8" }
