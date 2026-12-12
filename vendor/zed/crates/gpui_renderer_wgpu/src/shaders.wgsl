@@ -1478,7 +1478,7 @@ struct VideoFrame {
     texture_id_lo: u32,
     texture_id_hi: u32,
     opacity: f32,
-    filter: u32,
+    video_filter: u32,
     bounds: Bounds,
     content_mask: Bounds,
     corner_radii: Corners,
