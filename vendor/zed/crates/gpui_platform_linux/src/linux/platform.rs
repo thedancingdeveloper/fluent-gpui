@@ -67,6 +67,7 @@ pub(crate) struct PlatformHandlers {
     pub(crate) system_wake: Option<Box<dyn FnMut()>>,
     pub(crate) power_mode_change: Option<Box<dyn FnMut()>>,
     pub(crate) displays_changed: Option<Box<dyn FnMut()>>,
+    pub(crate) high_contrast_changed: Option<Box<dyn FnMut()>>,
 }
 
 /// A system power change, forwarded from D-Bus to the client's event loop.
@@ -89,6 +90,7 @@ pub(crate) struct LinuxCommon {
     pub(crate) auto_hide_scrollbars: bool,
     pub(crate) button_layout: WindowButtonLayout,
     pub(crate) text_scale_factor: f32,
+    pub(crate) high_contrast: bool,
     pub(crate) callbacks: PlatformHandlers,
     pub(crate) signal: LoopSignal,
     pub(crate) menus: Vec<OwnedMenu>,
@@ -142,6 +144,7 @@ impl LinuxCommon {
             auto_hide_scrollbars: false,
             button_layout: WindowButtonLayout::linux_default(),
             text_scale_factor: 1.0,
+            high_contrast: false,
             callbacks,
             signal,
             menus: Vec::new(),
@@ -596,6 +599,14 @@ impl Platform for LinuxPlatform {
 
     fn thermal_state(&self) -> ThermalState {
         ThermalState::Nominal
+    }
+
+    fn high_contrast(&self) -> bool {
+        self.with_common(|common| common.high_contrast)
+    }
+
+    fn on_high_contrast_change(&self, callback: Box<dyn FnMut()>) {
+        self.with_common(|common| common.callbacks.high_contrast_changed = Some(callback));
     }
 
     fn power_mode(&self) -> PowerMode {

@@ -35,6 +35,7 @@ inspector = ["gpui_macros/inspector"]
 # Tracks every entity handle so tests can assert nothing leaked. Also enabled
 # by setting `GPUI_LEAK_DETECTION` when building; see `build.rs`.
 leak-detection = []
+svg-font-warmup = []
 # `PlatformHeadlessRenderer`, which renderer tests and benchmarks draw scenes with.
 headless-renderer = []
 font-kit = []

@@ -431,8 +431,9 @@ impl WindowsWindowInner {
     }
 
     fn handle_syskeyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        let scan_code = key_scan_code(lparam);
         let input = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
-            PlatformInput::KeyUp(KeyUpEvent { keystroke })
+            PlatformInput::KeyUp(KeyUpEvent { keystroke, scan_code })
         })?;
         let mut func = self.state.callbacks.input.take()?;
 
@@ -446,6 +447,7 @@ impl WindowsWindowInner {
     // It's a known bug that you can't trigger `ctrl-shift-0`. See:
     // https://superuser.com/questions/1455762/ctrl-shift-number-key-combination-has-stopped-working-for-a-few-numbers
     pub(crate) fn handle_keydown_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        let scan_code = key_scan_code(lparam);
         let Some(input) = handle_key_event(
             wparam,
             lparam,
@@ -455,6 +457,7 @@ impl WindowsWindowInner {
                     keystroke,
                     is_held: lparam.0 & (0x1 << 30) > 0,
                     prefer_character_input,
+                    scan_code,
                 })
             },
         ) else {
@@ -473,8 +476,9 @@ impl WindowsWindowInner {
     }
 
     fn handle_keyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        let scan_code = key_scan_code(lparam);
         let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
-            PlatformInput::KeyUp(KeyUpEvent { keystroke })
+            PlatformInput::KeyUp(KeyUpEvent { keystroke, scan_code })
         }) else {
             return Some(1);
         };
@@ -1324,6 +1328,16 @@ impl WindowsWindowInner {
             // system settings may emit a window message which wants to take the refcell self.state, so drop it
 
             self.system_settings().update(wparam.0);
+
+            if SYSTEM_PARAMETERS_INFO_ACTION(wparam.0 as u32) == SPI_GETHIGHCONTRAST {
+                if let Some(platform) = self.platform.upgrade() {
+                    let mut callback = platform.state.callbacks.high_contrast_changed.take();
+                    if let Some(ref mut cb) = callback {
+                        cb();
+                    }
+                    platform.state.callbacks.high_contrast_changed.set(callback);
+                }
+            }
         } else {
             self.handle_system_theme_changed(handle, lparam)?;
         };
@@ -1656,6 +1670,16 @@ impl Drop for ImeContext {
             ImmReleaseContext(self.hwnd, self.himc).ok().log_err();
         }
     }
+}
+
+fn key_scan_code(lparam: LPARAM) -> Option<u32> {
+    let flags = (lparam.0 as usize >> 16) & 0x1FF;
+    let code = (flags & 0xFF) as u32;
+    if code == 0 {
+        return None;
+    }
+    let extended = flags & 0x100 != 0;
+    Some(if extended { 0xE000 | code } else { code })
 }
 
 fn handle_key_event<F>(

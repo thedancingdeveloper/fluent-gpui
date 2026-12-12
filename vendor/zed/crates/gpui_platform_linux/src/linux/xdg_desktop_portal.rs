@@ -12,6 +12,7 @@ use gpui::{BackgroundExecutor, Task, WindowAppearance};
 
 pub enum Event {
     WindowAppearance(WindowAppearance),
+    HighContrast(bool),
     #[cfg_attr(feature = "x11", allow(dead_code))]
     CursorTheme(String),
     #[cfg_attr(feature = "x11", allow(dead_code))]
@@ -53,6 +54,12 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
             window_appearance_from_color_scheme(initial_appearance),
         ))?;
     }
+    if let Ok(contrast) = settings
+        .read::<u32>("org.freedesktop.appearance", "contrast")
+        .await
+    {
+        sender.send(Event::HighContrast(contrast >= 2))?;
+    }
     if let Ok(initial_theme) = settings
         .read::<String>("org.gnome.desktop.interface", "cursor-theme")
         .await
@@ -87,6 +94,19 @@ async fn listen(sender: Sender<Event>) -> anyhow::Result<()> {
     // Each listener runs until its stream or the channel closes. They're joined rather than
     // spawned, so that cancelling this future cancels them all.
     let mut listeners: Vec<BoxFuture<'_, anyhow::Result<()>>> = Vec::new();
+
+    if let Ok(mut contrast_changed) = settings
+        .receive_setting_changed_with_args::<u32>("org.freedesktop.appearance", "contrast")
+        .await
+    {
+        let contrast_sender = sender.clone();
+        listeners.push(Box::pin(async move {
+            while let Some(contrast) = contrast_changed.next().await {
+                contrast_sender.send(Event::HighContrast(contrast? >= 2))?;
+            }
+            anyhow::Ok(())
+        }));
+    }
 
     if let Ok(mut cursor_theme_changed) = settings
         .receive_setting_changed_with_args("org.gnome.desktop.interface", "cursor-theme")

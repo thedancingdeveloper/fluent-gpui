@@ -32,6 +32,9 @@ pub struct KeyDownEvent {
     /// Whether to prefer character input over keybindings for this keystroke.
     /// In some cases, like AltGr on Windows, modifiers are significant for character input.
     pub prefer_character_input: bool,
+
+    /// The platform scan code, if available. `None` for replayed or simulated keystrokes.
+    pub scan_code: Option<u32>,
 }
 
 impl Sealed for KeyDownEvent {}
@@ -47,6 +50,9 @@ impl KeyEvent for KeyDownEvent {}
 pub struct KeyUpEvent {
     /// The keystroke that was released.
     pub keystroke: Keystroke,
+
+    /// The platform scan code, if available. `None` for replayed or simulated keystrokes.
+    pub scan_code: Option<u32>,
 }
 
 impl Sealed for KeyUpEvent {}

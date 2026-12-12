@@ -624,6 +624,18 @@ impl X11Client {
                                 window.window.set_button_layout();
                             }
                         }
+                        XDPEvent::HighContrast(high_contrast) => {
+                            client.with_common(|common| {
+                                if common.high_contrast != high_contrast {
+                                    common.high_contrast = high_contrast;
+                                    if let Some(ref mut cb) =
+                                        common.callbacks.high_contrast_changed
+                                    {
+                                        cb();
+                                    }
+                                }
+                            });
+                        }
                         XDPEvent::CursorTheme(_) | XDPEvent::CursorSize(_) => {
                             // noop, X11 manages this for us.
                         }
@@ -1212,6 +1224,7 @@ impl X11Client {
                     keystroke,
                     is_held: false,
                     prefer_character_input: false,
+                    scan_code: u32::from(event.detail).checked_sub(8),
                 }));
             }
             Event::KeyRelease(event) => {
@@ -1234,7 +1247,10 @@ impl X11Client {
                     keystroke
                 };
                 drop(state);
-                window.handle_input(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }));
+                window.handle_input(PlatformInput::KeyUp(gpui::KeyUpEvent {
+                    keystroke,
+                    scan_code: u32::from(event.detail).checked_sub(8),
+                }));
             }
             Event::XinputButtonPress(event) => {
                 let window = self.get_window(event.event)?;

@@ -997,6 +997,7 @@ pub struct App {
     pub(crate) text_scale_factor_observers: SingleSubscriberSet<Handler>,
     missing_glyph_callback: Rc<MissingGlyphCallbackSlot>,
     pub(crate) thermal_state_observers: SingleSubscriberSet<Handler>,
+    pub(crate) high_contrast_observers: SingleSubscriberSet<Handler>,
     pub(crate) display_observers: SingleSubscriberSet<DisplayHandler>,
     /// The connected displays, as of the platform's last display change
     /// notification.
@@ -1155,6 +1156,7 @@ impl App {
                 text_scale_factor_observers: SingleSubscriberSet::new(),
                 missing_glyph_callback: Rc::default(),
                 thermal_state_observers: SingleSubscriberSet::new(),
+                high_contrast_observers: SingleSubscriberSet::new(),
                 display_observers: SingleSubscriberSet::new(),
                 displays: read_displays(platform.as_ref()),
                 system_sleep_observers: SingleSubscriberSet::new(),
@@ -1229,6 +1231,18 @@ impl App {
                 if let Some(app) = app.upgrade() {
                     let cx = &mut app.borrow_mut();
                     cx.thermal_state_observers
+                        .clone()
+                        .retain(move |callback| (callback)(cx));
+                }
+            }
+        }));
+
+        platform.on_high_contrast_change(Box::new({
+            let app = Rc::downgrade(&app);
+            move || {
+                if let Some(app) = app.upgrade() {
+                    let cx = &mut app.borrow_mut();
+                    cx.high_contrast_observers
                         .clone()
                         .retain(move |callback| (callback)(cx));
                 }
@@ -1945,6 +1959,22 @@ impl App {
         F: 'static + FnMut(&mut App),
     {
         self.thermal_state_observers.insert(Box::new(move |cx| {
+            callback(cx);
+            true
+        }))
+    }
+
+    /// Returns whether the operating system has enabled high contrast mode.
+    pub fn high_contrast(&self) -> bool {
+        self.platform.high_contrast()
+    }
+
+    /// Invokes a handler when the operating system's high contrast setting changes.
+    pub fn on_high_contrast_change<F>(&self, mut callback: F) -> Subscription
+    where
+        F: 'static + FnMut(&mut App),
+    {
+        self.high_contrast_observers.insert(Box::new(move |cx| {
             callback(cx);
             true
         }))
@@ -3893,6 +3923,10 @@ pub struct KeystrokeEvent {
 
     /// The context stack at the time
     pub context_stack: Vec<KeyContext>,
+
+    /// The platform scan code from [`KeyDownEvent::scan_code`]. `None` for a keystroke that
+    /// was replayed or simulated.
+    pub scan_code: Option<u32>,
 }
 
 struct NullHttpClient;
