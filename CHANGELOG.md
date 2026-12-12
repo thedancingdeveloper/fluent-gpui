@@ -36,6 +36,7 @@ How to add an entry (whoever lands a change writes its entry, in the same change
 
 ### Changed
 
+- **Vendoring tooling.** `scripts/vendor-zed.py` now targets the standalone `zed-industries/gpui` repository instead of `zed-industries/zed`. `--gpui` is the new flag name (`--zed` still works). The script handles `package` aliases, `default-features` preservation, and all `workspace.package` fields from the standalone repo. Excluded crate names updated to `gpui_platform_macos`, `gpui_platform_apple`, `gpui_platform_ios`, `gpui_platform_web`. The crate closure drops from 24 to ~15 crates.
 - **Data tables and lists.** Without `max_body_height`, `SelectableList` now sizes to its row content (clamped to any definite parent height), and so does `Tree`, instead of requesting `h_full()` on an auto-height wrapper; `DataTable` does the same unless `DataTable::fill_height(true)` is set. `fill_height` is a `DataTable` option only: use it when a short or empty table should stretch to fill a definite-height or `flex_1` pane.
 
 ### Fixed

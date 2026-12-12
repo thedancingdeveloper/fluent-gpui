@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 upstream_file=vendor/zed/UPSTREAM.md
-want=$(sed -n 's/^- zed commit: `\([0-9a-f]\{40\}\)`$/\1/p' "$upstream_file")
+# Support both old format (zed commit: `...`) and new (commit: `...`)
+want=$(sed -n 's/^- \(zed \)\{0,1\}commit: `\([0-9a-f]\{40\}\)`$/\2/p' "$upstream_file")
 if [ -z "$want" ]; then
   echo "error: no zed commit in $upstream_file" >&2
   exit 1
