@@ -1335,14 +1335,10 @@ impl WindowsWindowInner {
 
             self.system_settings().update(wparam.0);
 
-            if SYSTEM_PARAMETERS_INFO_ACTION(wparam.0 as u32) == SPI_GETHIGHCONTRAST {
-                if let Some(platform) = self.platform.upgrade() {
-                    let mut callback = platform.state.callbacks.high_contrast_changed.take();
-                    if let Some(ref mut cb) = callback {
-                        cb();
-                    }
-                    platform.state.callbacks.high_contrast_changed.set(callback);
-                }
+            if SYSTEM_PARAMETERS_INFO_ACTION(wparam.0 as u32) == SPI_GETHIGHCONTRAST
+                && let Some(platform) = self.platform.upgrade()
+            {
+                platform.notify_high_contrast_changed();
             }
         } else {
             self.handle_system_theme_changed(handle, lparam)?;
