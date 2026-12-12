@@ -116,6 +116,7 @@ struct PlatformCallbacks {
     system_wake: Cell<Option<Box<dyn FnMut()>>>,
     low_power_mode_change: Cell<Option<Box<dyn FnMut()>>>,
     displays_changed: Cell<Option<Box<dyn FnMut()>>>,
+    high_contrast_changed: Cell<Option<Box<dyn FnMut()>>>,
 }
 
 impl WindowsPlatformState {
@@ -599,6 +600,17 @@ impl Platform for WindowsPlatform {
 
     fn thermal_state(&self) -> ThermalState {
         ThermalState::Nominal
+    }
+
+    fn high_contrast(&self) -> bool {
+        system_high_contrast()
+    }
+
+    fn on_high_contrast_change(&self, callback: Box<dyn FnMut()>) {
+        self.0
+            .callbacks
+            .high_contrast_changed
+            .set(Some(callback));
     }
 
     fn prevent_idle_sleep(&self, reason: &str) -> Task<Result<ActivityGuard>> {
