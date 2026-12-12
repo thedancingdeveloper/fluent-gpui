@@ -1,0 +1,13 @@
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform/target/debug/build/gpui_platform_linux/c7360099e8033794/out/gpui_platform_linux-c7360099e8033794.d: /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/gpui_platform_linux.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/dispatcher.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/display_connection.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/headless.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/headless/window.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/keyboard.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/platform.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/system_notifications.rs
+
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform/target/debug/build/gpui_platform_linux/c7360099e8033794/out/libgpui_platform_linux-c7360099e8033794.rmeta: /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/gpui_platform_linux.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/dispatcher.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/display_connection.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/headless.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/headless/window.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/keyboard.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/platform.rs /home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/system_notifications.rs
+
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/gpui_platform_linux.rs:
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux.rs:
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/dispatcher.rs:
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/display_connection.rs:
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/headless.rs:
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/headless/window.rs:
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/keyboard.rs:
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/platform.rs:
+/home/vogt/Working/session/vendor/zed/crates/gpui_platform_linux/src/linux/system_notifications.rs:

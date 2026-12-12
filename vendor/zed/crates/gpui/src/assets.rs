@@ -32,7 +32,7 @@ impl AssetSource for () {
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct ImageId(pub usize);
 
-#[derive(PartialEq, Eq, Hash, Clone)]
+#[derive(PartialEq, Eq, Hash, Clone, Copy)]
 #[expect(missing_docs)]
 pub struct RenderImageParams {
     pub image_id: ImageId,
@@ -50,7 +50,12 @@ pub struct RenderImage {
 
 impl PartialEq for RenderImage {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
+        let Self {
+            id,
+            scale_factor: _,
+            data: _,
+        } = self;
+        *id == other.id
     }
 }
 

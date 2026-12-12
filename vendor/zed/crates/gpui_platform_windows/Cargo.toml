@@ -1,0 +1,48 @@
+[package]
+name = "gpui_platform_windows"
+version = "0.3.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+description = "The Windows platform backend for GPUI"
+repository = "https://github.com/zed-industries/gpui"
+readme = "README.md"
+
+[lib]
+path = "src/gpui_platform_windows.rs"
+doctest = false
+
+[features]
+default = ["gpui/default", "d3d11"]
+# Without a renderer, the Windows platform can run headless but cannot open windows.
+d3d11 = ["dep:gpui_renderer_d3d11"]
+bench-support = ["gpui/bench-support", "headless-renderer", "gpui_renderer_d3d11?/bench-support"]
+test-support = ["gpui/test-support", "headless-renderer", "gpui_renderer_d3d11?/test-support"]
+headless-renderer = ["gpui/headless-renderer", "gpui_renderer_d3d11?/headless-renderer"]
+
+
+[target.'cfg(target_os = "windows")'.dependencies]
+accesskit = { features = ["enumn"], version = "0.25.2" }
+accesskit_windows = { version = "0.35" }
+anyhow = { version = "1.0.86" }
+dunce = { version = "1.0" }
+futures = { version = "0.3.34" }
+gpui = { path = "../gpui", default-features = false }
+gpui_renderer_d3d11 = { path = "../gpui_renderer_d3d11", optional = true }
+gpui_util = { path = "../gpui_util" }
+image = { default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"], version = "0.25.1" }
+itertools = { version = "0.14.0" }
+log = { default-features = false, features = ["std"], version = "0.4" }
+parking_lot = { version = "0.12.1" }
+rand = { default-features = false, features = ["std", "std_rng", "os_rng"], version = "0.9" }
+raw-window-handle = { version = "0.6" }
+gpui_scheduler = { path = "../gpui_scheduler" }
+smallvec = { features = ["union", "const_new"], version = "1.6" }
+uuid = { features = ["serde", "v5"], version = "1.1" }
+windows = { features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Data_Xml_Dom", "UI_Notifications", "UI_ViewManagement", "Wdk_System_SystemServices", "Win32_Graphics_DirectManipulation", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dwm", "Win32_Media", "Win32_Security_Credentials", "Win32_Storage_Packaging_Appx", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_Ime", "Win32_UI_Input_Pointer"], version = "0.62" }
+windows-core = { version = "0.62" }
+windows-numerics = "0.3"
+windows-registry = { version = "0.6.0" }
+
+[package.metadata.docs.rs]
+targets = ["x86_64-pc-windows-msvc"]

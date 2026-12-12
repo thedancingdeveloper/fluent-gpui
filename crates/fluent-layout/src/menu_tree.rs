@@ -545,14 +545,6 @@ impl Element for SubmenuPlacement {
     }
 }
 
-impl IntoElement for SubmenuPlacement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 /// The deferred flyout for an open submenu. Add it as a child of the
 /// submenu-trigger row. `priority` must exceed the parent menu's so a nested
 /// flyout paints over it.

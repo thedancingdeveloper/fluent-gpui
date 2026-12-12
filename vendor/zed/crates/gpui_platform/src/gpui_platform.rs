@@ -4,7 +4,7 @@
 pub use gpui::Platform;
 
 #[cfg(target_family = "wasm")]
-pub use gpui_web::WebBackendPreference;
+pub use gpui_platform_web::WebBackendPreference;
 
 use std::rc::Rc;
 
@@ -31,12 +31,12 @@ pub fn headless() -> gpui::Application {
     not(target_env = "ohos")
 ))]
 pub fn linux(allowed_modes: gpui::WindowingModes) -> gpui::Application {
-    gpui::Application::with_platform(gpui_linux::linux_platform(allowed_modes))
+    gpui::Application::with_platform(gpui_platform_linux::linux_platform(allowed_modes))
 }
 
 #[cfg(target_family = "wasm")]
 pub fn application_with_web_backend(backend_preference: WebBackendPreference) -> gpui::Application {
-    let platform = Rc::new(gpui_web::WebPlatform::new_with_backend(
+    let platform = Rc::new(gpui_platform_web::WebPlatform::new_with_backend(
         true,
         backend_preference,
     ));
@@ -46,7 +46,7 @@ pub fn application_with_web_backend(backend_preference: WebBackendPreference) ->
 /// Unlike `application`, this function returns a single-threaded web application.
 #[cfg(target_family = "wasm")]
 pub fn single_threaded_web() -> gpui::Application {
-    let platform = Rc::new(gpui_web::WebPlatform::new(false));
+    let platform = Rc::new(gpui_platform_web::WebPlatform::new(false));
     gpui::Application::with_platform(platform)
 }
 
@@ -55,67 +55,75 @@ pub fn single_threaded_web() -> gpui::Application {
 #[cfg(target_family = "wasm")]
 pub fn web_init() {
     console_error_panic_hook::set_once();
-    gpui_web::init_logging();
+    gpui_platform_web::init_logging();
 }
 
 /// Returns the default [`Platform`] for the current OS.
 pub fn current_platform(headless: bool) -> Rc<dyn Platform> {
     cfg_select! {
-        target_os = "macos" => Rc::new(gpui_macos::MacPlatform::new(headless)),
+        target_os = "ios" => gpui_platform_ios::current_platform(headless),
+        target_os = "macos" => Rc::new(gpui_platform_macos::MacPlatform::new(headless)),
         target_os = "windows" => Rc::new(
-            gpui_windows::WindowsPlatform::new(headless)
+            gpui_platform_windows::WindowsPlatform::new(headless)
                 .expect("failed to initialize Windows platform"),
         ),
         all(
             any(target_os = "linux", target_os = "freebsd"),
             not(target_env = "ohos")
-        ) => gpui_linux::current_platform(headless),
+        ) => gpui_platform_linux::current_platform(headless),
         target_family = "wasm" => {
             let _ = headless;
-            Rc::new(gpui_web::WebPlatform::new_with_backend(
+            Rc::new(gpui_platform_web::WebPlatform::new_with_backend(
                 true,
-                gpui_web::WebBackendPreference::Auto,
+                gpui_platform_web::WebBackendPreference::Auto,
             ))
         },
     }
 }
 
-/// Returns the current platform's text system for benchmark contexts, built once per
-/// thread and shared by every context on it.
-///
-/// `#[gpui::bench]` creates a context for every Criterion routine call. Building a whole
-/// platform each time only to take its text system leaks the platform's threads on Linux
-/// (a 20-worker dispatcher and a timer thread per call), which slows every later
-/// benchmark in the process.
+/// Returns the current platform's [`current_text_system`] for benchmark contexts, built once
+/// per thread and shared by every context on it.
 #[cfg(feature = "bench-support")]
 pub fn bench_text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
     thread_local! {
-        static TEXT_SYSTEM: std::sync::Arc<dyn gpui::PlatformTextSystem> =
-            current_platform(true).text_system();
+        static TEXT_SYSTEM: std::sync::Arc<dyn gpui::PlatformTextSystem> = current_text_system();
     }
     TEXT_SYSTEM.with(|text_system| text_system.clone())
 }
 
+/// Returns a new instance of the current platform's real text system, built without a
+/// [`Platform`].
+///
+/// Headless platforms may shape no text, and the macOS platform can only be created on the main
+/// thread, so tests and benchmarks that exercise text shaping use this instead of
+/// `current_platform(true).text_system()`.
+#[cfg(feature = "text-system")]
+pub fn current_text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+    cfg_select! {
+        target_os = "linux" => {
+            std::sync::Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("IBM Plex Sans"))
+        }
+        target_os = "windows" => {
+            gpui_platform_windows::text_system().expect("failed to create DirectWriteTextSystem")
+        }
+        target_os = "macos" => std::sync::Arc::new(gpui_platform_macos::AppleTextSystem::new()),
+        _ => current_platform(true).text_system(),
+    }
+}
+
 /// Returns a new [`HeadlessRenderer`] for the current platform, if available.
-#[cfg(any(feature = "bench-support", feature = "test-support"))]
+#[cfg(feature = "headless-renderer")]
 pub fn current_headless_renderer() -> anyhow::Result<Option<Box<dyn gpui::PlatformHeadlessRenderer>>>
 {
-    #[cfg(target_os = "macos")]
-    {
-        Ok(Some(Box::new(
-            gpui_macos::metal_renderer::MetalHeadlessRenderer::new()?,
-        )))
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        gpui_wgpu::WgpuHeadlessRenderer::new()
-            .map(|renderer| Some(Box::new(renderer) as Box<dyn gpui::PlatformHeadlessRenderer>))
-    }
-
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        Ok(None)
+    cfg_select! {
+        target_os = "macos" => Ok(Some(Box::new(
+            gpui_platform_macos::metal_renderer::MetalHeadlessRenderer::new()?,
+        ))),
+        target_os = "linux" => Ok(Some(Box::new(gpui_renderer_wgpu::WgpuHeadlessRenderer::new()?))),
+        target_os = "windows" => Ok(Some(Box::new(
+            gpui_platform_windows::D3D11HeadlessRenderer::new()?,
+        ))),
+        _ => Ok(None),
     }
 }
 

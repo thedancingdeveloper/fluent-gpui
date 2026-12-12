@@ -1142,7 +1142,7 @@ fn main() {
                 },
                 move |_window, cx: &mut App| cx.new(|cx| Screenshots::new(component.clone(), cx)),
             )
-            .unwrap();
+            .detach_and_log_err(cx);
 
             cx.activate(true);
         });
