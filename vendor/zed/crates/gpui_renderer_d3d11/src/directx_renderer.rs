@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     ops::Range,
     slice,
     sync::{
@@ -11,7 +12,8 @@ use anyhow::{Context, Result};
 use gpui::{
     AtlasTextureId, DevicePixels, GpuSpecs, MonochromeSprite, PaintSurface, PaintedPath, PathCurve,
     PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow,
-    Size, SubpixelSprite, Underline, WindowBackgroundAppearance, quad_depth, quad_depth_scale,
+    Size, SubpixelSprite, Underline, VideoFilter, VideoFrame, VideoFramePixels, VideoTextureId,
+    WindowBackgroundAppearance, quad_depth, quad_depth_scale,
 };
 use gpui_util::ResultExt;
 #[cfg(any(test, feature = "headless-renderer"))]
@@ -35,14 +37,16 @@ use windows::{
                 D3D11_CULL_NONE, D3D11_DEFAULT_STENCIL_READ_MASK, D3D11_DEFAULT_STENCIL_WRITE_MASK,
                 D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_STENCILOP_DESC, D3D11_DEPTH_WRITE_MASK,
                 D3D11_DEPTH_WRITE_MASK_ALL, D3D11_DEPTH_WRITE_MASK_ZERO, D3D11_FILL_SOLID,
-                D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_FLOAT32_MAX, D3D11_MAP_WRITE_DISCARD,
-                D3D11_RASTERIZER_DESC, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, D3D11_SAMPLER_DESC,
-                D3D11_STENCIL_OP_KEEP, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC,
-                D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState,
-                ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device,
-                ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader,
-                ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView,
-                ID3D11Texture2D, ID3D11VertexShader, ID3DUserDefinedAnnotation,
+                D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_FLOAT32_MAX,
+                D3D11_MAP_WRITE_DISCARD, D3D11_RASTERIZER_DESC,
+                D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, D3D11_SAMPLER_DESC, D3D11_STENCIL_OP_KEEP,
+                D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE_ADDRESS_WRAP,
+                D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC,
+                D3D11_USAGE_IMMUTABLE, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer,
+                ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext,
+                ID3D11DeviceContext1, ID3D11PixelShader, ID3D11RenderTargetView,
+                ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+                ID3DUserDefinedAnnotation,
             },
             DirectComposition::{
                 DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget,
@@ -51,7 +55,8 @@ use windows::{
             Dxgi::{
                 Common::{
                     DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT,
-                    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_D32_FLOAT, DXGI_SAMPLE_DESC,
+                    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_R8G8B8A8_UNORM,
+                    DXGI_SAMPLE_DESC,
                 },
                 DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_PRESENT, DXGI_SCALING_NONE, DXGI_SCALING_STRETCH,
                 DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
@@ -108,6 +113,7 @@ pub struct D3D11Renderer {
     direct_composition: Option<DirectComposition>,
     font_rendering_params: FontRenderingParams,
     invalidate_devices: Arc<AtomicBool>,
+    video_textures: HashMap<VideoTextureId, VideoTextureGpu>,
 
     width: u32,
     height: u32,
@@ -155,12 +161,21 @@ struct DirectXRenderPipelines {
     mono_sprites: PipelineState<MonochromeSprite>,
     subpixel_sprites: PipelineState<SubpixelSprite>,
     poly_sprites: PipelineState<PolychromeSprite>,
+    video_frames: PipelineState<VideoFrame>,
 }
 
 struct DirectXGlobalElements {
     global_params_buffer: Option<ID3D11Buffer>,
     batch_params_buffer: Option<ID3D11Buffer>,
     sampler: Option<ID3D11SamplerState>,
+    nearest_sampler: Option<ID3D11SamplerState>,
+}
+
+struct VideoTextureGpu {
+    generation: u64,
+    width: u32,
+    height: u32,
+    view: [Option<ID3D11ShaderResourceView>; 1],
 }
 
 struct Annotation<'a>(&'a ID3DUserDefinedAnnotation);
@@ -280,6 +295,7 @@ impl D3D11Renderer {
             direct_composition,
             font_rendering_params,
             invalidate_devices,
+            video_textures: HashMap::default(),
             width: 1,
             height: 1,
             skip_draws: false,
@@ -457,6 +473,7 @@ impl D3D11Renderer {
         self.resources = Some(resources);
         self.globals = globals;
         self.pipelines = pipelines;
+        self.video_textures.clear();
         self.direct_composition = direct_composition;
         self.skip_draws = true;
         Ok(())
@@ -486,6 +503,7 @@ impl D3D11Renderer {
         let depth_scale = quad_depth_scale(scene.quads.len());
         self.pre_draw(&clear_color, depth_scale)?;
         self.upload_scene_buffers(scene)?;
+        self.sync_video_textures(scene)?;
 
         let annotation = self
             .devices
@@ -542,6 +560,9 @@ impl D3D11Renderer {
                 }
                 PrimitiveBatch::PolychromeSprites { texture_id, range } => {
                     self.draw_polychrome_sprites(texture_id, range.start, range.len())
+                }
+                PrimitiveBatch::VideoFrames(range) => {
+                    self.draw_video_frames(&scene.video_frames, range)
                 }
                 PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
                 // Native views are only composited on macOS.
@@ -818,6 +839,14 @@ impl D3D11Renderer {
             )?;
         }
 
+        if !scene.video_frames.is_empty() {
+            self.pipelines.video_frames.update_buffer(
+                &devices.device,
+                &devices.device_context,
+                &scene.video_frames,
+            )?;
+        }
+
         Ok(())
     }
 
@@ -966,6 +995,69 @@ impl D3D11Renderer {
     fn draw_surfaces(&mut self, surfaces: &[PaintSurface]) -> Result<()> {
         if surfaces.is_empty() {
             return Ok(());
+        }
+        Ok(())
+    }
+
+    fn sync_video_textures(&mut self, scene: &Scene) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let mut live = std::collections::HashSet::new();
+        for frame in &scene.video_frames {
+            let texture_id = VideoTextureId::new(frame.texture_id);
+            live.insert(texture_id);
+            let Some(pixels) = scene.video_frame_pixels.get(&frame.texture_id) else {
+                continue;
+            };
+            if self.video_textures.get(&texture_id).is_some_and(|texture| {
+                texture.generation == pixels.generation
+                    && texture.width == pixels.width
+                    && texture.height == pixels.height
+            }) {
+                continue;
+            }
+            let expected_len = pixels.width as usize * pixels.height as usize * 4;
+            if pixels.width == 0 || pixels.height == 0 || pixels.pixels.len() < expected_len {
+                continue;
+            }
+            let texture = create_video_texture(&devices.device, pixels)?;
+            self.video_textures.insert(texture_id, texture);
+        }
+        self.video_textures.retain(|id, _| live.contains(id));
+        Ok(())
+    }
+
+    fn draw_video_frames(&mut self, frames: &[VideoFrame], range: Range<usize>) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let batch_params_buffer = self
+            .globals
+            .batch_params_buffer
+            .as_ref()
+            .context("batch params buffer missing")?;
+        let mut start = range.start;
+        while start < range.end {
+            let texture_id = VideoTextureId::new(frames[start].texture_id);
+            let mut end = start + 1;
+            while end < range.end
+                && frames[end].texture_id == frames[start].texture_id
+                && frames[end].filter == frames[start].filter
+            {
+                end += 1;
+            }
+            if let Some(texture) = self.video_textures.get(&texture_id) {
+                let sampler = match frames[start].filter {
+                    VideoFilter::Linear => &self.globals.sampler,
+                    VideoFilter::Nearest => &self.globals.nearest_sampler,
+                };
+                self.pipelines.video_frames.draw_range_with_texture(
+                    &devices.device_context,
+                    &texture.view,
+                    batch_params_buffer,
+                    slice::from_ref(sampler),
+                    start as u32,
+                    (end - start) as u32,
+                )?;
+            }
+            start = end;
         }
         Ok(())
     }
@@ -1137,6 +1229,13 @@ impl DirectXRenderPipelines {
             16,
             create_blend_state(device)?,
         )?;
+        let video_frames = PipelineState::new(
+            device,
+            "video_frame_pipeline",
+            ShaderModule::VideoFrame,
+            4,
+            create_blend_state(device)?,
+        )?;
         let opaque_quad_pipeline = OpaqueQuadPipeline::new(device)?;
 
         Ok(Self {
@@ -1150,6 +1249,7 @@ impl DirectXRenderPipelines {
             mono_sprites,
             subpixel_sprites,
             poly_sprites,
+            video_frames,
         })
     }
 }
@@ -1199,11 +1299,29 @@ impl DirectXGlobalElements {
             device.CreateSamplerState(&desc, Some(&mut output))?;
             output
         };
+        let nearest_sampler = unsafe {
+            let desc = D3D11_SAMPLER_DESC {
+                Filter: D3D11_FILTER_MIN_MAG_MIP_POINT,
+                AddressU: D3D11_TEXTURE_ADDRESS_WRAP,
+                AddressV: D3D11_TEXTURE_ADDRESS_WRAP,
+                AddressW: D3D11_TEXTURE_ADDRESS_WRAP,
+                MipLODBias: 0.0,
+                MaxAnisotropy: 1,
+                ComparisonFunc: D3D11_COMPARISON_ALWAYS,
+                BorderColor: [0.0; 4],
+                MinLOD: 0.0,
+                MaxLOD: D3D11_FLOAT32_MAX,
+            };
+            let mut output = None;
+            device.CreateSamplerState(&desc, Some(&mut output))?;
+            output
+        };
 
         Ok(Self {
             global_params_buffer,
             batch_params_buffer,
             sampler,
+            nearest_sampler,
         })
     }
 }
@@ -1688,6 +1806,43 @@ fn set_rasterizer_state(device: &ID3D11Device, device_context: &ID3D11DeviceCont
 
 // https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_blend_desc
 #[inline]
+fn create_video_texture(
+    device: &ID3D11Device,
+    pixels: &VideoFramePixels,
+) -> Result<VideoTextureGpu> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: pixels.width,
+        Height: pixels.height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_IMMUTABLE,
+        BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+        CPUAccessFlags: 0,
+        MiscFlags: 0,
+    };
+    let initial_data = D3D11_SUBRESOURCE_DATA {
+        pSysMem: pixels.pixels.as_ptr() as _,
+        SysMemPitch: pixels.width * 4,
+        SysMemSlicePitch: 0,
+    };
+    let mut texture = None;
+    unsafe { device.CreateTexture2D(&desc, Some(&initial_data), Some(&mut texture))? };
+    let texture = texture.context("video frame texture missing")?;
+    let mut view = None;
+    unsafe { device.CreateShaderResourceView(&texture, None, Some(&mut view))? };
+    Ok(VideoTextureGpu {
+        generation: pixels.generation,
+        width: pixels.width,
+        height: pixels.height,
+        view: [view],
+    })
+}
+
 fn create_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
     let mut desc = D3D11_BLEND_DESC::default();
     desc.RenderTarget[0].BlendEnable = true.into();
@@ -1916,6 +2071,7 @@ pub(crate) mod shader_resources {
         MonochromeSprite,
         SubpixelSprite,
         PolychromeSprite,
+        VideoFrame,
     }
 
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -1959,6 +2115,12 @@ pub(crate) mod shader_resources {
             }
             (ShaderModule::PolychromeSprite, ShaderStage::Fragment) => {
                 compiled_shader!("polychrome_sprite_ps")
+            }
+            (ShaderModule::VideoFrame, ShaderStage::Vertex) => {
+                compiled_shader!("video_frame_vs")
+            }
+            (ShaderModule::VideoFrame, ShaderStage::Fragment) => {
+                compiled_shader!("video_frame_ps")
             }
         };
         // The build script emits empty placeholders when it cannot run fxc.exe.

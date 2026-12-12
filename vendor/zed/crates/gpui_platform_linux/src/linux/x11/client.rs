@@ -628,8 +628,7 @@ impl X11Client {
                             client.with_common(|common| {
                                 if common.high_contrast != high_contrast {
                                     common.high_contrast = high_contrast;
-                                    if let Some(ref mut cb) =
-                                        common.callbacks.high_contrast_changed
+                                    if let Some(ref mut cb) = common.callbacks.high_contrast_changed
                                     {
                                         cb();
                                     }

@@ -11,7 +11,8 @@ use crate::{
 };
 use smallvec::SmallVec;
 use std::{
-    collections::VecDeque, fmt::Debug, iter::Peekable, ops::Range, rc::Rc, slice, time::Duration,
+    collections::VecDeque, fmt::Debug, iter::Peekable, ops::Range, rc::Rc, slice, sync::Arc,
+    time::Duration,
 };
 
 #[expect(missing_docs)]
@@ -64,6 +65,8 @@ pub struct Scene {
     pub monochrome_sprites: Vec<MonochromeSprite>,
     pub subpixel_sprites: Vec<SubpixelSprite>,
     pub polychrome_sprites: Vec<PolychromeSprite>,
+    pub video_frames: Vec<VideoFrame>,
+    pub video_frame_pixels: std::collections::HashMap<u64, VideoFramePixels>,
     pub surfaces: Vec<PaintSurface>,
     pub native_views: Vec<PaintNativeView>,
     animations: Vec<SpriteAnimation>,
@@ -83,6 +86,8 @@ impl Scene {
         self.monochrome_sprites.clear();
         self.subpixel_sprites.clear();
         self.polychrome_sprites.clear();
+        self.video_frames.clear();
+        self.video_frame_pixels.clear();
         self.surfaces.clear();
         self.native_views.clear();
         self.animations.clear();
@@ -296,6 +301,12 @@ impl Scene {
             Primitive::PolychromeSprite(sprite) => self
                 .polychrome_sprites
                 .push(PolychromeSprite { order, ..*sprite }),
+            Primitive::VideoFrame(video_frame) => {
+                self.video_frames.push(VideoFrame {
+                    order,
+                    ..*video_frame
+                });
+            }
             Primitive::Surface(surface) => {
                 let mut surface = surface.clone();
                 surface.order = order;
@@ -402,6 +413,8 @@ impl Scene {
         sort_in_place(&mut self.polychrome_sprites, keys, |sprite| {
             (sprite.order, sprite.tile.texture_id.index)
         });
+        self.video_frames
+            .sort_by_key(|video_frame| video_frame.order);
         self.surfaces.sort_by_key(|surface| surface.order);
         self.native_views
             .sort_by_key(|native_view| native_view.order);
@@ -468,6 +481,8 @@ impl Scene {
             subpixel_sprites_iter: self.subpixel_sprites.iter().peekable(),
             polychrome_sprites_start: 0,
             polychrome_sprites_iter: self.polychrome_sprites.iter().peekable(),
+            video_frames_start: 0,
+            video_frames_iter: self.video_frames.iter().peekable(),
             surfaces_start: 0,
             surfaces_iter: self.surfaces.iter().peekable(),
             native_views_start: 0,
@@ -544,6 +559,7 @@ pub(crate) enum PrimitiveKind {
     MonochromeSprite,
     SubpixelSprite,
     PolychromeSprite,
+    VideoFrame,
     Surface,
     NativeView,
 }
@@ -564,6 +580,7 @@ impl PrimitiveKind {
             | Self::Quad
             | Self::Path
             | Self::Underline
+            | Self::VideoFrame
             | Self::Surface
             | Self::NativeView) => kind,
         }
@@ -595,6 +612,7 @@ pub enum Primitive {
     MonochromeSprite(MonochromeSprite),
     SubpixelSprite(SubpixelSprite),
     PolychromeSprite(PolychromeSprite),
+    VideoFrame(VideoFrame),
     Surface(PaintSurface),
     NativeView(PaintNativeView),
 }
@@ -610,6 +628,7 @@ impl Primitive {
             Primitive::MonochromeSprite(_) => PrimitiveKind::MonochromeSprite,
             Primitive::SubpixelSprite(_) => PrimitiveKind::SubpixelSprite,
             Primitive::PolychromeSprite(_) => PrimitiveKind::PolychromeSprite,
+            Primitive::VideoFrame(_) => PrimitiveKind::VideoFrame,
             Primitive::Surface(_) => PrimitiveKind::Surface,
             Primitive::NativeView(_) => PrimitiveKind::NativeView,
         }
@@ -624,6 +643,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.bounds,
             Primitive::SubpixelSprite(sprite) => &sprite.bounds,
             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
+            Primitive::VideoFrame(video_frame) => &video_frame.bounds,
             Primitive::Surface(surface) => &surface.bounds,
             Primitive::NativeView(native_view) => &native_view.bounds,
         }
@@ -638,6 +658,7 @@ impl Primitive {
             | Primitive::Path(_)
             | Primitive::Underline(_)
             | Primitive::PolychromeSprite(_)
+            | Primitive::VideoFrame(_)
             | Primitive::Surface(_)
             | Primitive::NativeView(_) => TransformationMatrix::unit(),
         }
@@ -658,6 +679,7 @@ impl Primitive {
             Primitive::MonochromeSprite(sprite) => &sprite.content_mask,
             Primitive::SubpixelSprite(sprite) => &sprite.content_mask,
             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
+            Primitive::VideoFrame(video_frame) => &video_frame.content_mask,
             Primitive::Surface(surface) => &surface.content_mask,
             Primitive::NativeView(native_view) => &native_view.content_mask,
         }
@@ -686,6 +708,8 @@ struct BatchIterator<'a> {
     subpixel_sprites_iter: Peekable<slice::Iter<'a, SubpixelSprite>>,
     polychrome_sprites_start: usize,
     polychrome_sprites_iter: Peekable<slice::Iter<'a, PolychromeSprite>>,
+    video_frames_start: usize,
+    video_frames_iter: Peekable<slice::Iter<'a, VideoFrame>>,
     surfaces_start: usize,
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
     native_views_start: usize,
@@ -721,6 +745,10 @@ impl<'a> Iterator for BatchIterator<'a> {
             (
                 self.polychrome_sprites_iter.peek().map(|s| s.order),
                 PrimitiveKind::PolychromeSprite,
+            ),
+            (
+                self.video_frames_iter.peek().map(|s| s.order),
+                PrimitiveKind::VideoFrame,
             ),
             (
                 self.surfaces_iter.peek().map(|s| s.order),
@@ -863,6 +891,20 @@ impl<'a> Iterator for BatchIterator<'a> {
                     range: sprites_start..sprites_end,
                 })
             }
+            PrimitiveKind::VideoFrame => {
+                let frames_start = self.video_frames_start;
+                let mut frames_end = frames_start + 1;
+                self.video_frames_iter.next();
+                while self
+                    .video_frames_iter
+                    .next_if(|frame| (frame.order, batch_kind) < max_order_and_kind)
+                    .is_some()
+                {
+                    frames_end += 1;
+                }
+                self.video_frames_start = frames_end;
+                Some(PrimitiveBatch::VideoFrames(frames_start..frames_end))
+            }
             PrimitiveKind::Surface => {
                 let surfaces_start = self.surfaces_start;
                 let mut surfaces_end = surfaces_start + 1;
@@ -924,6 +966,7 @@ pub enum PrimitiveBatch {
         texture_id: AtlasTextureId,
         range: Range<usize>,
     },
+    VideoFrames(Range<usize>),
     Surfaces(Range<usize>),
     NativeViews(Range<usize>),
 }
@@ -957,6 +1000,7 @@ impl PrimitiveBatch {
                     texture_id.index
                 )
             }
+            Self::VideoFrames(range) => format!("video frames ({})", range.len()),
             Self::Surfaces(range) => format!("surfaces ({})", range.len()),
             Self::NativeViews(range) => format!("native views ({})", range.len()),
         }
@@ -1308,6 +1352,67 @@ pub struct PaintNativeView {
 impl From<PaintNativeView> for Primitive {
     fn from(native_view: PaintNativeView) -> Self {
         Primitive::NativeView(native_view)
+    }
+}
+
+/// A renderer-local handle to a standalone GPU texture for video frames.
+/// Ids are never reused, so an id kept after [`Window::free_video_texture`]
+/// stays stale and paint calls referencing it are silently skipped.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[repr(transparent)]
+pub struct VideoTextureId(pub(crate) u64);
+
+impl VideoTextureId {
+    /// Build an id from the raw value stored on a painted frame.
+    pub fn new(id: u64) -> Self {
+        Self(id)
+    }
+
+    /// The raw value, for matching a painted frame back to its texture.
+    pub fn as_u64(self) -> u64 {
+        self.0
+    }
+}
+
+/// The pixels of one video texture, in tightly packed RGBA8.
+#[derive(Clone, Debug)]
+#[expect(missing_docs)]
+pub struct VideoFramePixels {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Arc<[u8]>,
+    pub generation: u64,
+}
+
+/// Texture filtering used when painting a video frame.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum VideoFilter {
+    /// Smoothly interpolate neighbouring texels.
+    #[default]
+    Linear = 0,
+    /// Select the nearest texel without interpolation.
+    Nearest = 1,
+}
+
+/// A video frame painted from a standalone GPU texture.
+#[derive(Copy, Clone, Debug)]
+#[repr(C)]
+#[expect(missing_docs)]
+pub struct VideoFrame {
+    pub order: DrawOrder,
+    pub pad: u32,
+    pub texture_id: u64,
+    pub opacity: f32,
+    pub filter: VideoFilter,
+    pub bounds: Bounds<ScaledPixels>,
+    pub content_mask: ContentMask<ScaledPixels>,
+    pub corner_radii: Corners<ScaledPixels>,
+}
+
+impl From<VideoFrame> for Primitive {
+    fn from(video_frame: VideoFrame) -> Self {
+        Primitive::VideoFrame(video_frame)
     }
 }
 
