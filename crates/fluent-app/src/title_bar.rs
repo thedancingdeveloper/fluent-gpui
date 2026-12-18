@@ -1,11 +1,10 @@
 use fluent_core::{LayoutDirection, TextRampExt as _, Theme, ThemeProvider as _, TruncateExt as _};
 use gpui::{
-    div, prelude::*, px, svg, ClickEvent, Context, FocusHandle, IntoElement, MouseButton,
-    MouseDownEvent, Render, Role, SharedString, Window,
+    div, prelude::*, px, svg, ClickEvent, Context, IntoElement, MouseButton, MouseDownEvent,
+    Render, Role, SharedString, Window, WindowControlArea,
 };
 
 use crate::window_title::WindowTitle;
-use fluent_primitives::{focus_ring, is_keyboard_focused, FluentFocus as _};
 
 /// Pixel threshold below which two left-button presses on the title bar are
 /// treated as a double-click that maximizes / restores the window.
@@ -25,8 +24,6 @@ pub struct TitleBar {
     pub show_controls: bool,
     follow_window_title: bool,
     last_press_ms: u64,
-    /// Focus handles of the minimize, maximize and close buttons, in that order.
-    caption_focus: [FocusHandle; 3],
 }
 
 impl TitleBar {
@@ -43,7 +40,6 @@ impl TitleBar {
             show_controls: true,
             follow_window_title: false,
             last_press_ms: 0,
-            caption_focus: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
         }
     }
 
@@ -85,7 +81,7 @@ impl TitleBar {
 }
 
 impl Render for TitleBar {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let colors = theme.colors.clone();
         let spacing = theme.spacing;
@@ -140,17 +136,6 @@ impl Render for TitleBar {
                 window.remove_window();
             });
 
-        // Each caption button is its own Tab stop. A tracked handle carries its
-        // own tab settings; Enter/Space arrive as gpui's keyboard click.
-        let [min_focus, max_focus, close_focus] = self
-            .caption_focus
-            .clone()
-            .map(|handle| handle.tab_index(0).tab_stop(true));
-        let ring = |handle: &FocusHandle| is_keyboard_focused(handle, window);
-        let (min_ring, max_ring, close_ring) =
-            (ring(&min_focus), ring(&max_focus), ring(&close_focus));
-        let ring_radius = px(0.0);
-
         // The drag area is only the title text, NOT the window control buttons.
         // Putting on_mouse_down on the full bar would intercept clicks on min/max/close.
         let icon = self.icon.clone();
@@ -197,20 +182,21 @@ impl Render for TitleBar {
         }
 
         // Controls container fills full bar height so hover fills the entire button box.
+        // Caption buttons are excluded from keyboard Tab order (Windows native chrome
+        // convention) and tagged with `WindowControlArea` so `WM_NCHITTEST` returns
+        // `HTMINBUTTON` / `HTMAXBUTTON` / `HTCLOSE` on Windows (enabling snap flyout).
         bar.child(
             div()
                 .flex()
                 .flex_row()
                 .h_full()
-                .child(focus_ring(
+                .child(
                     div()
                         .id("titlebar-min")
                         .debug_selector(|| "titlebar-min".into())
                         .role(Role::Button)
                         .aria_label("Minimize")
-                        .track_focus(&min_focus)
-                        .key_context("CaptionButton")
-                        .fluent_tab_stop(0)
+                        .window_control_area(WindowControlArea::Min)
                         .w(px(components.title_bar_button_width))
                         .h_full()
                         .flex()
@@ -226,19 +212,14 @@ impl Render for TitleBar {
                                 .size(px(components.title_bar_glyph_size))
                                 .text_color(fg),
                         ),
-                    min_ring,
-                    &colors,
-                    ring_radius,
-                ))
-                .child(focus_ring(
+                )
+                .child(
                     div()
                         .id("titlebar-max")
                         .debug_selector(|| "titlebar-max".into())
                         .role(Role::Button)
                         .aria_label("Maximize")
-                        .track_focus(&max_focus)
-                        .key_context("CaptionButton")
-                        .fluent_tab_stop(0)
+                        .window_control_area(WindowControlArea::Max)
                         .w(px(components.title_bar_button_width))
                         .h_full()
                         .flex()
@@ -254,19 +235,14 @@ impl Render for TitleBar {
                                 .size(px(components.title_bar_glyph_size))
                                 .text_color(fg),
                         ),
-                    max_ring,
-                    &colors,
-                    ring_radius,
-                ))
-                .child(focus_ring(
+                )
+                .child(
                     div()
                         .id("titlebar-close")
                         .debug_selector(|| "titlebar-close".into())
                         .role(Role::Button)
                         .aria_label("Close")
-                        .track_focus(&close_focus)
-                        .key_context("CaptionButton")
-                        .fluent_tab_stop(0)
+                        .window_control_area(WindowControlArea::Close)
                         .w(px(components.title_bar_button_width))
                         .h_full()
                         .flex()
@@ -282,10 +258,7 @@ impl Render for TitleBar {
                                 .size(px(components.title_bar_glyph_size))
                                 .text_color(fg),
                         ),
-                    close_ring,
-                    &colors,
-                    ring_radius,
-                )),
+                ),
         )
     }
 }
@@ -298,89 +271,23 @@ mod tests {
     use super::*;
 
     #[gpui::test]
-    fn tab_visits_each_caption_button(cx: &mut TestAppContext) {
+    fn caption_buttons_are_excluded_from_tab_order(cx: &mut TestAppContext) {
         let (_bar, vcx) = open_fluent_test_window(cx, |_, cx| TitleBar::new(cx, "App"));
         vcx.update(|_, app| fluent_primitives::install_focus_keybindings(app));
         let joined = vcx.accessibility_snapshot().join("\n");
+        assert!(joined.contains("Button \"Minimize\""), "{joined}");
+        assert!(joined.contains("Button \"Maximize\""), "{joined}");
         assert!(joined.contains("Button \"Close\""), "{joined}");
-        let mut seen = Vec::new();
+
         for _ in 0..3 {
             vcx.update(|window, app| window.focus_next(app));
             vcx.run_until_parked();
             vcx.update(|window, app| window.draw(app).clear(app));
             let focused = vcx.update(|window, app| window.focused(app));
-            seen.push(focused);
-        }
-        assert!(seen.iter().all(Option::is_some), "{seen:?}");
-        assert!(
-            seen[0] != seen[1] && seen[1] != seen[2] && seen[0] != seen[2],
-            "Tab must visit three distinct caption buttons: {seen:?}"
-        );
-    }
-
-    fn press(cx: &mut gpui::VisualTestContext, key: &'static str) {
-        use gpui::InputEvent as _;
-        cx.type_keys(key);
-        let keystroke = gpui::Keystroke::parse(key).expect("valid test keystroke");
-        cx.update(|window, app| {
-            window.dispatch_event(
-                gpui::KeyUpEvent {
-                    keystroke,
-                    scan_code: None,
-                }
-                .to_platform_input(),
-                app,
+            assert!(
+                focused.is_none(),
+                "caption buttons must not be keyboard Tab stops: {focused:?}"
             );
-        });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
-    }
-
-    fn outer_ring_quads(cx: &mut gpui::VisualTestContext) -> usize {
-        cx.update(|window, app| window.draw(app).clear(app));
-        cx.update(|window, app| {
-            let outer = app.theme().colors.stroke_focus_outer;
-            let mut rings: Vec<String> = window
-                .painted_quads()
-                .iter()
-                .filter(|q| q.border_color == outer)
-                .map(|q| format!("{:?}", q.bounds))
-                .collect();
-            rings.sort();
-            rings.dedup();
-            rings.len()
-        })
-    }
-
-    #[gpui::test]
-    fn caption_button_ring_for_keyboard_focus_only(cx: &mut TestAppContext) {
-        let (_bar, vcx) = open_fluent_test_window(cx, |_, cx| TitleBar::new(cx, "App"));
-        vcx.update(|_, app| fluent_primitives::install_focus_keybindings(app));
-        vcx.update(|window, app| window.draw(app).clear(app));
-        assert_eq!(outer_ring_quads(vcx), 0, "nothing focused");
-        vcx.update(|window, app| window.focus_next(app));
-        press(vcx, "tab");
-        assert_eq!(outer_ring_quads(vcx), 1, "keyboard focus draws the ring");
-        // Mouse-down focuses the button without activating it (no mouse-up).
-        let centre = vcx
-            .debug_bounds("titlebar-min")
-            .expect("min button")
-            .center();
-        vcx.simulate_mouse_down(centre, gpui::MouseButton::Left, gpui::Modifiers::none());
-        vcx.update(|window, app| window.draw(app).clear(app));
-        assert!(vcx.update(|window, app| window.focused(app).is_some()));
-        assert_eq!(outer_ring_quads(vcx), 0, "mouse focus draws no ring");
-    }
-
-    /// The test platform's `minimize` is `unimplemented!()`, so reaching it
-    /// proves Enter activated the focused minimize button.
-    #[gpui::test]
-    #[should_panic(expected = "not implemented")]
-    fn enter_on_the_focused_minimize_button_activates_it(cx: &mut TestAppContext) {
-        let (_bar, vcx) = open_fluent_test_window(cx, |_, cx| TitleBar::new(cx, "App"));
-        vcx.update(|_, app| fluent_primitives::install_focus_keybindings(app));
-        vcx.update(|window, app| window.draw(app).clear(app));
-        vcx.update(|window, app| window.focus_next(app)); // minimize
-        press(vcx, "enter");
+        }
     }
 }

@@ -29,6 +29,7 @@ pub struct ProgressBar {
     height: f32,
     status: ProgressStatus,
     value_text: Option<SharedString>,
+    aria_label: Option<SharedString>,
 }
 
 impl ProgressBar {
@@ -42,6 +43,7 @@ impl ProgressBar {
             height: MEDIUM_HEIGHT,
             status: ProgressStatus::Neutral,
             value_text: None,
+            aria_label: None,
         }
     }
 
@@ -63,6 +65,13 @@ impl ProgressBar {
     /// `"412 of 900 MB"`. Defaults to a percentage for determinate bars.
     pub fn value_text(mut self, text: impl Into<SharedString>) -> Self {
         self.value_text = Some(text.into());
+        self
+    }
+
+    /// Sets the accessible name announced by assistive technology.
+    /// Defaults to `"Progress"`.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -115,10 +124,17 @@ fn default_value_text(value: f32) -> String {
     format!("{}%", (value * 100.0).round() as u32)
 }
 
-fn a11y_base(id: ElementId, value: f32, indeterminate: bool) -> Stateful<Div> {
+fn a11y_base(
+    id: ElementId,
+    value: f32,
+    indeterminate: bool,
+    aria_label: Option<SharedString>,
+) -> Stateful<Div> {
+    let label = aria_label.unwrap_or_else(|| SharedString::from("Progress"));
     let progress = div()
         .id(id)
         .role(Role::ProgressIndicator)
+        .aria_label(label)
         .aria_min_numeric_value(0.0)
         .aria_max_numeric_value(1.0);
 
@@ -198,7 +214,7 @@ impl RenderOnce for ProgressBar {
             }
         };
 
-        let mut base = a11y_base(self.id, self.value, self.indeterminate);
+        let mut base = a11y_base(self.id, self.value, self.indeterminate, self.aria_label);
         if let (Some(text), false) = (self.value_text, self.indeterminate) {
             base = base.aria_value(text);
         }
@@ -302,13 +318,27 @@ mod tests {
 
     #[test]
     fn exposes_progress_role_and_value() {
-        let element = a11y_base("progress-test".into(), 0.4, false);
+        let element = a11y_base("progress-test".into(), 0.4, false, None);
         assert_eq!(element.a11y_role(), Some(Role::ProgressIndicator));
 
         let mut node = gpui::accesskit::Node::new(Role::ProgressIndicator);
         element.write_a11y_info(&mut node);
+        assert_eq!(node.label(), Some("Progress"));
         assert_eq!(node.numeric_value(), Some(f64::from(0.4_f32)));
         assert_eq!(node.min_numeric_value(), Some(0.0));
         assert_eq!(node.max_numeric_value(), Some(1.0));
+    }
+
+    #[test]
+    fn custom_aria_label_overrides_default() {
+        let element = a11y_base(
+            "progress-custom".into(),
+            0.75,
+            false,
+            Some(SharedString::from("Download progress")),
+        );
+        let mut node = gpui::accesskit::Node::new(Role::ProgressIndicator);
+        element.write_a11y_info(&mut node);
+        assert_eq!(node.label(), Some("Download progress"));
     }
 }

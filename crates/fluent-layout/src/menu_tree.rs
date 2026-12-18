@@ -70,6 +70,11 @@ pub(crate) fn access_key(label: &str) -> Option<char> {
         .map(|(_, c)| c.to_lowercase().next().unwrap_or(c))
 }
 
+/// Accessible name for a menu label with `&` mnemonic markers stripped (`&&` -> `&`).
+pub(crate) fn accessible_label(label: &str) -> SharedString {
+    parse_label(label).0.into()
+}
+
 /// Label text with the access key underlined when `show_underline` is set.
 pub(crate) fn label_element(label: &str, show_underline: bool) -> AnyElement {
     let (display, key) = parse_label(label);
@@ -408,7 +413,7 @@ pub(crate) fn row_base(
         .id(row_id(id_prefix, path))
         .debug_selector(|| format!("{id_prefix}-row-{path:?}"))
         .role(role)
-        .aria_label(label.clone())
+        .aria_label(accessible_label(label))
         .flex()
         .flex_row()
         .items_center()
