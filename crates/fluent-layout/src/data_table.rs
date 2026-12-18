@@ -217,6 +217,8 @@ pub struct DataRow {
     pub id: SharedString,
     /// Public API item.
     pub cells: Vec<DataCell>,
+    /// Optional accessible name for this row. Defaults to joining non-empty cell texts.
+    pub aria_label: Option<SharedString>,
 }
 
 impl DataRow {
@@ -228,7 +230,28 @@ impl DataRow {
         Self {
             id: id.into(),
             cells: cells.into_iter().map(Into::into).collect(),
+            aria_label: None,
         }
+    }
+
+    /// Sets the accessible name announced by assistive technology for this row.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+}
+
+fn default_row_aria_label(row: &DataRow, idx: usize) -> SharedString {
+    let joined: Vec<&str> = row
+        .cells
+        .iter()
+        .map(|cell| cell.text.trim())
+        .filter(|text| !text.is_empty())
+        .collect();
+    if joined.is_empty() {
+        SharedString::from(format!("Row {}", idx + 1))
+    } else {
+        SharedString::from(joined.join(", "))
     }
 }
 
@@ -250,6 +273,7 @@ impl DataRow {
 #[derive(IntoElement)]
 pub struct DataTable {
     id: ElementId,
+    aria_label: Option<SharedString>,
     columns: Vec<DataColumn>,
     rows: Vec<DataRow>,
     state: DataTableState,
@@ -341,6 +365,7 @@ impl DataTable {
     pub fn new() -> Self {
         Self {
             id: "data-table".into(),
+            aria_label: None,
             columns: Vec::new(),
             rows: Vec::new(),
             state: DataTableState::Ready,
@@ -369,6 +394,13 @@ impl DataTable {
     /// and share a Tab stop. Defaults to `"data-table"`.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
+        self
+    }
+
+    /// Sets the accessible name announced by assistive technology for this grid.
+    /// Defaults to `"Data table"`.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -636,6 +668,10 @@ impl RenderOnce for DataTable {
             .id((self.id.clone(), "grid"))
             .debug_selector(move || debug_id)
             .role(Role::Grid)
+            .aria_label(
+                self.aria_label
+                    .unwrap_or_else(|| SharedString::from("Data table")),
+            )
             .aria_row_count(rows.len() + 1)
             .aria_column_count(self.columns.len())
             .track_focus(&focus)
@@ -709,6 +745,7 @@ impl RenderOnce for DataTable {
         let mut header = div()
             .id((self.id.clone(), "data-header-row"))
             .role(Role::Row)
+            .aria_label("Header")
             .aria_row_index(1)
             .flex()
             .flex_row()
@@ -881,10 +918,15 @@ impl RenderOnce for DataTable {
                 striped && idx % 2 == 1,
             );
             let row_id = row.id.clone();
+            let row_label = row
+                .aria_label
+                .clone()
+                .unwrap_or_else(|| default_row_aria_label(&row, idx));
             let mut row_el = div()
                 .id(("data-row", idx as u64))
                 .debug_selector(move || format!("data-row-{idx}"))
                 .role(Role::Row)
+                .aria_label(row_label)
                 .aria_row_index(idx + 2)
                 .aria_selected(is_selected)
                 .flex()
@@ -1372,14 +1414,14 @@ mod tests {
             vcx.accessibility_snapshot(),
             vec![
                 "Window".to_string(),
-                "Grid [row_count=3, column_count=2]".to_string(),
-                "Row [row_index=1]".to_string(),
+                "Grid \"Data table\" [row_count=3, column_count=2]".to_string(),
+                "Row \"Header\" [row_index=1]".to_string(),
                 "ColumnHeader \"Name\" [column_index=1]".to_string(),
                 "ColumnHeader \"Size\" [column_index=2]".to_string(),
-                "Row [selected=false, row_index=2]".to_string(),
+                "Row \"n0, 0\" [selected=false, row_index=2]".to_string(),
                 "Cell \"n0\" [column_index=1]".to_string(),
                 "Cell \"0\" [column_index=2]".to_string(),
-                "Row [selected=true, row_index=3]".to_string(),
+                "Row \"n1, 1\" [selected=true, row_index=3]".to_string(),
                 "Cell \"n1\" [column_index=1]".to_string(),
                 "Cell \"1\" [column_index=2]".to_string(),
             ]
@@ -1803,5 +1845,29 @@ mod tests {
         let at = head.center();
         vcx.click_at(at, MouseButton::Right, gpui::Modifiers::none());
         assert_eq!(*clicks.borrow(), vec![at]);
+    }
+
+    #[gpui::test]
+    fn grid_and_rows_expose_accessible_names(cx: &mut TestAppContext) {
+        struct TableHost;
+        impl Render for TableHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                DataTable::new()
+                    .aria_label("Transfers")
+                    .column(DataColumn::new("name", "Name").width(150.0))
+                    .column(DataColumn::new("status", "Status").width(100.0))
+                    .row(DataRow::new("r1", ["Ubuntu ISO", "Downloading"]))
+                    .row(DataRow::new("r2", ["Fedora ISO", "Seeding"]).aria_label("Custom row"))
+            }
+        }
+        let (_view, vcx) = open_fluent_test_window(cx, |_, _| TableHost);
+        let snapshot = vcx.accessibility_snapshot().join("\n");
+        assert!(snapshot.contains("Grid \"Transfers\""), "{snapshot}");
+        assert!(snapshot.contains("Row \"Header\""), "{snapshot}");
+        assert!(
+            snapshot.contains("Row \"Ubuntu ISO, Downloading\""),
+            "{snapshot}"
+        );
+        assert!(snapshot.contains("Row \"Custom row\""), "{snapshot}");
     }
 }
