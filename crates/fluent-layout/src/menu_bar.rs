@@ -102,6 +102,7 @@ pub struct MenuBar {
     trigger_bounds: Vec<Arc<Mutex<Option<Bounds<Pixels>>>>>,
     window_id: Option<WindowId>,
     prior_focus: Option<WeakFocusHandle>,
+    aria_label: Option<SharedString>,
     _key_subscriptions: Vec<Subscription>,
 }
 
@@ -145,6 +146,7 @@ impl MenuBar {
             trigger_bounds: Vec::new(),
             window_id: None,
             prior_focus: None,
+            aria_label: None,
             _key_subscriptions: vec![intercept, observe],
         }
     }
@@ -234,6 +236,13 @@ impl MenuBar {
             items,
         });
         self.trigger_bounds.push(Arc::new(Mutex::new(None)));
+        self
+    }
+
+    /// Sets the accessible name announced by assistive technology.
+    /// Defaults to `"Menu bar"`.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -973,7 +982,7 @@ impl Render for MenuBar {
             let trigger = div()
                 .id(SharedString::from(format!("menu-trigger-{idx}")))
                 .role(Role::MenuItem)
-                .aria_label(label.clone())
+                .aria_label(menu_tree::accessible_label(&label))
                 .aria_expanded(is_open)
                 .relative()
                 .flex()
@@ -1077,6 +1086,11 @@ impl Render for MenuBar {
         let mut root = div()
             .id("menu-bar")
             .role(Role::MenuBar)
+            .aria_label(
+                self.aria_label
+                    .clone()
+                    .unwrap_or_else(|| SharedString::from("Menu bar")),
+            )
             .key_context("MenuBar")
             .track_focus(&self.focus_handle)
             .on_key_down(
@@ -1221,7 +1235,7 @@ mod tests {
             vcx.accessibility_snapshot(),
             vec![
                 "Window".to_string(),
-                "MenuBar".to_string(),
+                "MenuBar \"Menu bar\"".to_string(),
                 "MenuItem \"File\" [expanded=false]".to_string(),
             ]
         );
@@ -1233,7 +1247,7 @@ mod tests {
             vcx.accessibility_snapshot(),
             vec![
                 "Window".to_string(),
-                "MenuBar".to_string(),
+                "MenuBar \"Menu bar\"".to_string(),
                 "MenuItem \"File\" [expanded=true]".to_string(),
                 "Menu".to_string(),
                 "MenuItem \"Open\"".to_string(),
@@ -1572,5 +1586,46 @@ mod tests {
                 "{label}: popup content exceeds menu_max_width"
             );
         }
+    }
+
+    #[gpui::test]
+    fn menu_bar_and_items_expose_clean_accessible_names(cx: &mut TestAppContext) {
+        let (bar, vcx) = open_fluent_test_window(cx, |_, cx| {
+            MenuBar::new(cx)
+                .aria_label("Application menu")
+                .menu(
+                    "&File",
+                    vec![
+                        MenuItemDef::action("&Open", |_, _, _| {}),
+                        MenuItemDef::action("Save && &Exit", |_, _, _| {}),
+                    ],
+                )
+                .menu("&Edit", vec![MenuItemDef::action("&Copy", |_, _, _| {})])
+        });
+        bar.update(vcx, |bar, cx| {
+            bar.open_menu(0, false);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let snapshot = vcx.accessibility_snapshot().join("\n");
+        assert!(
+            snapshot.contains("MenuBar \"Application menu\""),
+            "{snapshot}"
+        );
+        assert!(snapshot.contains("MenuItem \"File\""), "{snapshot}");
+        assert!(snapshot.contains("MenuItem \"Edit\""), "{snapshot}");
+        assert!(snapshot.contains("MenuItem \"Open\""), "{snapshot}");
+        assert!(snapshot.contains("MenuItem \"Save & Exit\""), "{snapshot}");
+        assert!(!snapshot.contains("\"&File\""), "{snapshot}");
+        assert!(!snapshot.contains("\"&Open\""), "{snapshot}");
+    }
+
+    #[gpui::test]
+    fn menu_bar_has_default_accessible_name(cx: &mut TestAppContext) {
+        let (_bar, vcx) = open_fluent_test_window(cx, |_, cx| {
+            MenuBar::new(cx).menu("&File", vec![MenuItemDef::action("&New", |_, _, _| {})])
+        });
+        let snapshot = vcx.accessibility_snapshot().join("\n");
+        assert!(snapshot.contains("MenuBar \"Menu bar\""), "{snapshot}");
     }
 }
