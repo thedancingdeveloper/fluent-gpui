@@ -276,10 +276,20 @@ impl MenuBar {
             return;
         }
 
+        let duration = cx.theme().motion().popup_exit_duration();
+        if duration.is_zero() || cx.reduce_motion() {
+            self.open_index = None;
+            self.closing = false;
+            self.motion_epoch = self.motion_epoch.wrapping_add(1);
+            self.selected_path.clear();
+            self.open_path.clear();
+            cx.notify();
+            return;
+        }
+
         self.closing = true;
         self.motion_epoch = self.motion_epoch.wrapping_add(1);
         let epoch = self.motion_epoch;
-        let duration = cx.theme().motion().popup_exit_duration();
 
         cx.spawn(
             move |bar: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {

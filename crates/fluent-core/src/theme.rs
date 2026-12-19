@@ -1,7 +1,8 @@
 use gpui::{App, Global};
 
 use crate::{
-    ColorScheme, ComponentTokens, MotionTokens, RadiiTokens, SpacingTokens, TypographyTokens,
+    system_reduced_motion, ColorScheme, ComponentTokens, MotionTokens, RadiiTokens, SpacingTokens,
+    TypographyTokens,
 };
 
 /// Whether the theme is rendered in dark or light mode.
@@ -138,6 +139,8 @@ pub struct Theme {
     pub typography: TypographyTokens,
     /// Public API item.
     pub components: ComponentTokens,
+    /// Whether transitions and non-essential animations should be disabled or shortened.
+    pub reduced_motion: bool,
 }
 
 impl Global for Theme {}
@@ -152,6 +155,7 @@ impl Theme {
             radii: RadiiTokens::default(),
             typography: TypographyTokens::default(),
             components: ComponentTokens::default(),
+            reduced_motion: false,
         }
     }
 
@@ -164,7 +168,14 @@ impl Theme {
             radii: RadiiTokens::default(),
             typography: TypographyTokens::default(),
             components: ComponentTokens::default(),
+            reduced_motion: false,
         }
+    }
+
+    /// Return this theme with reduced motion explicitly enabled or disabled.
+    pub fn with_reduced_motion(mut self, reduced_motion: bool) -> Self {
+        self.reduced_motion = reduced_motion;
+        self
     }
 
     /// Public API item.
@@ -172,19 +183,37 @@ impl Theme {
         self.brightness == Brightness::Dark
     }
 
-    /// Public API item.
+    /// Motion tokens for this theme: returns [`MotionTokens::reduced`] when
+    /// `self.reduced_motion` is true, otherwise [`MotionTokens::default`].
     pub fn motion(&self) -> MotionTokens {
-        MotionTokens::default()
+        if self.reduced_motion {
+            MotionTokens::reduced()
+        } else {
+            MotionTokens::default()
+        }
+    }
+
+    fn apply_preserving_motion(mut theme: Self, cx: &mut App) {
+        let reduced = cx
+            .try_global::<Theme>()
+            .map(|t| t.reduced_motion)
+            .unwrap_or_else(|| cx.reduce_motion());
+        theme.reduced_motion = reduced;
+        cx.set_global(theme);
     }
 
     /// Register the dark theme as the active global. Call once during app startup.
     pub fn init(cx: &mut App) {
         LayoutDirection::init(cx);
-        if cx.high_contrast() {
-            cx.set_global(Theme::high_contrast());
+        let reduced = cx.reduce_motion() || system_reduced_motion();
+        cx.set_reduce_motion(reduced);
+        let theme = if cx.high_contrast() {
+            Theme::high_contrast()
         } else {
-            cx.set_global(Theme::dark());
+            Theme::dark()
         }
+        .with_reduced_motion(reduced);
+        cx.set_global(theme);
     }
 
     /// Construct the Midnight theme (deep navy darks + violet accent).
@@ -196,6 +225,7 @@ impl Theme {
             radii: RadiiTokens::default(),
             typography: TypographyTokens::default(),
             components: ComponentTokens::default(),
+            reduced_motion: false,
         }
     }
 
@@ -208,6 +238,7 @@ impl Theme {
             radii: RadiiTokens::default(),
             typography: TypographyTokens::default(),
             components: ComponentTokens::default(),
+            reduced_motion: false,
         }
     }
 
@@ -221,32 +252,50 @@ impl Theme {
             radii: RadiiTokens::default(),
             typography: TypographyTokens::default(),
             components: ComponentTokens::default(),
+            reduced_motion: false,
         }
     }
 
     /// Switch to dark theme at runtime. All subscribed views re-render automatically.
     pub fn apply_dark(cx: &mut App) {
-        cx.set_global(Theme::dark());
+        Self::apply_preserving_motion(Theme::dark(), cx);
     }
 
     /// Switch to light theme at runtime. All subscribed views re-render automatically.
     pub fn apply_light(cx: &mut App) {
-        cx.set_global(Theme::light());
+        Self::apply_preserving_motion(Theme::light(), cx);
     }
 
     /// Switch to Midnight theme at runtime.
     pub fn apply_midnight(cx: &mut App) {
-        cx.set_global(Theme::midnight());
+        Self::apply_preserving_motion(Theme::midnight(), cx);
     }
 
     /// Switch to Ember theme at runtime.
     pub fn apply_ember(cx: &mut App) {
-        cx.set_global(Theme::ember());
+        Self::apply_preserving_motion(Theme::ember(), cx);
     }
 
     /// Switch to the high-contrast theme at runtime.
     pub fn apply_high_contrast(cx: &mut App) {
-        cx.set_global(Theme::high_contrast());
+        Self::apply_preserving_motion(Theme::high_contrast(), cx);
+    }
+
+    /// Enable or disable reduced motion at runtime on both [`Theme`] and [`App`].
+    pub fn set_reduced_motion(cx: &mut App, reduced_motion: bool) {
+        cx.set_reduce_motion(reduced_motion);
+        if cx.has_global::<Theme>() {
+            let mut next = cx.global::<Theme>().clone();
+            if next.reduced_motion != reduced_motion {
+                next.reduced_motion = reduced_motion;
+                cx.set_global(next);
+            }
+        }
+    }
+
+    /// Whether reduced motion is active on either the current [`Theme`] or [`App`].
+    pub fn is_reduced_motion(cx: &App) -> bool {
+        cx.reduce_motion() || cx.try_global::<Theme>().is_some_and(|t| t.reduced_motion)
     }
 
     /// Toggle between dark and light.

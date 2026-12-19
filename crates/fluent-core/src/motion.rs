@@ -68,6 +68,24 @@ pub struct MotionTokens {
 }
 
 impl MotionTokens {
+    /// Reduced-motion token set: zeroes transition durations and slide/scale
+    /// deltas so enter/exit transitions complete immediately without spatial movement.
+    pub fn reduced() -> Self {
+        Self {
+            ultra_fast_duration_ms: 0,
+            fast_duration_ms: 0,
+            normal_duration_ms: 0,
+            slow_duration_ms: 0,
+            ultra_slow_duration_ms: 0,
+            popup_enter_duration_ms: 0,
+            popup_exit_duration_ms: 0,
+            popup_offset: 0.0,
+            toast_offset: 0.0,
+            popup_scale_delta: 0.0,
+            ..Self::default()
+        }
+    }
+
     /// Public API item.
     pub fn popup_enter_duration(self) -> Duration {
         Duration::from_millis(self.popup_enter_duration_ms)
@@ -148,6 +166,174 @@ impl Default for MotionTokens {
     }
 }
 
+/// Detect whether the operating system or user environment prefers reduced motion
+/// on supported desktop platforms (Windows and Linux).
+///
+/// Precedence:
+/// 1. `FLUENT_REDUCE_MOTION` environment variable (`1`/`true`/`yes`/`on` or
+///    `0`/`false`/`no`/`off`).
+/// 2. Platform preference:
+///    - **Linux:** `GTK_ENABLE_ANIMATIONS=0`, or the `org.freedesktop.appearance`
+///      `reduced-motion` portal setting (via `gdbus`), or `gsettings`
+///      `org.gnome.desktop.interface` `enable-animations`.
+///    - **Windows:** `HKCU\Control Panel\Desktop\WindowMetrics` `MinAnimate` (`"0"`)
+///      or `HKCU\Control Panel\Desktop` `UserPreferencesMask` client-area animation
+///      bit (`SPI_GETCLIENTAREAANIMATION` backing value, byte 2 bit 1 == 0).
+pub fn system_reduced_motion() -> bool {
+    if let Ok(raw) = std::env::var("FLUENT_REDUCE_MOTION") {
+        if let Some(parsed) = parse_bool_flag(&raw) {
+            return parsed;
+        }
+    }
+    platform_reduced_motion()
+}
+
+fn parse_bool_flag(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn platform_reduced_motion() -> bool {
+    if let Ok(gtk) = std::env::var("GTK_ENABLE_ANIMATIONS") {
+        if let Some(enabled) = parse_bool_flag(&gtk) {
+            return !enabled;
+        }
+    }
+    if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+        return false;
+    }
+    // XDG Desktop Portal `org.freedesktop.appearance` `reduced-motion`:
+    // 0 = no preference, 1 = reduced motion.
+    if let Ok(output) = std::process::Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.portal.Desktop",
+            "--object-path",
+            "/org/freedesktop/portal/desktop",
+            "--method",
+            "org.freedesktop.portal.Settings.ReadOne",
+            "org.freedesktop.appearance",
+            "reduced-motion",
+        ])
+        .output()
+    {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            if let Some(reduced) = parse_portal_reduced_motion(&stdout) {
+                return reduced;
+            }
+        }
+    }
+    if let Ok(output) = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+        .output()
+    {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            if let Some(enabled) = parse_bool_flag(&stdout) {
+                return !enabled;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "windows")]
+fn platform_reduced_motion() -> bool {
+    use std::os::windows::process::CommandExt as _;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    // 1. Check `MinAnimate` ("0" when window animations are disabled).
+    if let Ok(output) = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Control Panel\Desktop\WindowMetrics",
+            "/v",
+            "MinAnimate",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            if parse_reg_min_animate_disabled(&stdout) == Some(true) {
+                return true;
+            }
+        }
+    }
+
+    // 2. Check `UserPreferencesMask` (byte 2 bit 0x02 backs `SPI_GETCLIENTAREAANIMATION`,
+    //    toggled by Windows Settings -> Accessibility -> Visual effects -> Animation effects).
+    if let Ok(output) = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Control Panel\Desktop",
+            "/v",
+            "UserPreferencesMask",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            if let Some(reduced) = parse_reg_user_preferences_reduced_motion(&stdout) {
+                return reduced;
+            }
+        }
+    }
+
+    false
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn platform_reduced_motion() -> bool {
+    false
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_portal_reduced_motion(stdout: &str) -> Option<bool> {
+    // gdbus ReadOne returns e.g. `(<uint32 1>,)` or `(<uint32 0>,)`.
+    let after = stdout.split("uint32 ").nth(1)?;
+    let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let val: u32 = digits.parse().ok()?;
+    Some(val >= 1)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn parse_reg_min_animate_disabled(stdout: &str) -> Option<bool> {
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("MinAnimate") {
+            let val = trimmed.split_whitespace().last()?;
+            return Some(val == "0");
+        }
+    }
+    None
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn parse_reg_user_preferences_reduced_motion(stdout: &str) -> Option<bool> {
+    // reg query formats REG_BINARY as e.g. `UserPreferencesMask    REG_BINARY    9E1E078012000000`
+    // Byte 2 (hex chars 4..6) bit 0x02 is SPI_GETCLIENTAREAANIMATION (1 = enabled, 0 = disabled).
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("UserPreferencesMask") {
+            let hex_blob = trimmed.split_whitespace().last()?;
+            if hex_blob.len() >= 6 {
+                let byte2 = u8::from_str_radix(&hex_blob[4..6], 16).ok()?;
+                return Some((byte2 & 0x02) == 0);
+            }
+        }
+    }
+    None
+}
+
 /// Public API item.
 pub fn popup_motion_surface(
     id: impl Into<ElementId>,
@@ -160,6 +346,12 @@ pub fn popup_motion_surface(
     } else {
         motion.popup_enter_duration()
     };
+    if duration.is_zero() {
+        return div()
+            .opacity(if exiting { 0.0 } else { 1.0 })
+            .child(child)
+            .into_any_element();
+    }
     let offset = motion.popup_offset;
 
     div()
@@ -189,12 +381,16 @@ pub fn toast_motion_surface(
     motion: MotionTokens,
     child: impl IntoElement + 'static,
 ) -> AnyElement {
+    let duration = motion.normal_duration();
+    if duration.is_zero() {
+        return div().opacity(1.0).child(child).into_any_element();
+    }
     let offset = motion.toast_offset;
     div()
         .child(child)
         .with_animation(
             id,
-            Animation::new(motion.normal_duration()).with_easing(ease_out_quint()),
+            Animation::new(duration).with_easing(ease_out_quint()),
             move |surface, delta| {
                 surface
                     .opacity(delta.clamp(0.0, 1.0))
@@ -238,6 +434,7 @@ pub fn track_value_change(
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) -> ValueChange {
+    let reduce = duration.is_zero() || cx.reduce_motion();
     let now = cx.background_executor().now();
     let state = window.use_keyed_state(id, cx, |_, _| TrackedValue {
         from: value,
@@ -247,6 +444,17 @@ pub fn track_value_change(
         duration,
     });
     state.update(cx, |s, _| {
+        if reduce {
+            s.from = value;
+            s.to = value;
+            s.started = now;
+            s.duration = duration;
+            return ValueChange {
+                from: value,
+                to: value,
+                generation: 0,
+            };
+        }
         if s.to != value {
             let t = if s.duration.is_zero() {
                 1.0
@@ -266,4 +474,67 @@ pub fn track_value_change(
             generation: s.generation,
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reduced_motion_tokens_zero_transition_durations_and_offsets() {
+        let m = MotionTokens::reduced();
+        assert!(m.ultra_fast_duration().is_zero());
+        assert!(m.fast_duration().is_zero());
+        assert!(m.normal_duration().is_zero());
+        assert!(m.slow_duration().is_zero());
+        assert!(m.ultra_slow_duration().is_zero());
+        assert!(m.popup_enter_duration().is_zero());
+        assert!(m.popup_exit_duration().is_zero());
+        assert_eq!(m.popup_offset, 0.0);
+        assert_eq!(m.toast_offset, 0.0);
+        assert_eq!(m.popup_scale_delta, 0.0);
+    }
+
+    #[test]
+    fn theme_motion_reflects_reduced_motion_flag() {
+        let normal = crate::Theme::dark();
+        assert!(!normal.reduced_motion);
+        assert!(!normal.motion().normal_duration().is_zero());
+        assert!(!normal.motion().popup_enter_duration().is_zero());
+
+        let reduced = crate::Theme::dark().with_reduced_motion(true);
+        assert!(reduced.reduced_motion);
+        assert_eq!(reduced.motion(), MotionTokens::reduced());
+    }
+
+    #[test]
+    fn parses_platform_reduced_motion_outputs() {
+        assert_eq!(parse_bool_flag("1"), Some(true));
+        assert_eq!(parse_bool_flag("true"), Some(true));
+        assert_eq!(parse_bool_flag("0"), Some(false));
+        assert_eq!(parse_bool_flag("false"), Some(false));
+        assert_eq!(parse_bool_flag("maybe"), None);
+
+        assert_eq!(parse_portal_reduced_motion("(<uint32 1>,)\n"), Some(true));
+        assert_eq!(parse_portal_reduced_motion("(<uint32 0>,)\n"), Some(false));
+        assert_eq!(parse_portal_reduced_motion("invalid"), None);
+
+        let reg_min_off = "HKEY_CURRENT_USER\\Control Panel\\Desktop\\WindowMetrics\n    MinAnimate    REG_SZ    0\n";
+        let reg_min_on = "HKEY_CURRENT_USER\\Control Panel\\Desktop\\WindowMetrics\n    MinAnimate    REG_SZ    1\n";
+        assert_eq!(parse_reg_min_animate_disabled(reg_min_off), Some(true));
+        assert_eq!(parse_reg_min_animate_disabled(reg_min_on), Some(false));
+
+        // 0x07 has bit 0x02 set (animations enabled -> reduced motion false).
+        // 0x05 has bit 0x02 cleared (animations disabled -> reduced motion true).
+        let reg_mask_on = "    UserPreferencesMask    REG_BINARY    9E1E078012000000\n";
+        let reg_mask_off = "    UserPreferencesMask    REG_BINARY    9E1E058012000000\n";
+        assert_eq!(
+            parse_reg_user_preferences_reduced_motion(reg_mask_on),
+            Some(false)
+        );
+        assert_eq!(
+            parse_reg_user_preferences_reduced_motion(reg_mask_off),
+            Some(true)
+        );
+    }
 }

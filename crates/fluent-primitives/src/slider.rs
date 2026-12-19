@@ -204,7 +204,7 @@ impl RenderOnce for Slider {
             .rounded(px(cx.theme().radii.pill))
             .bg(thumb_color)
             .border_2()
-            .border_color(colors.on_accent);
+            .border_color(colors.surface);
         if vertical {
             track = track
                 .w(px(TRACK))
