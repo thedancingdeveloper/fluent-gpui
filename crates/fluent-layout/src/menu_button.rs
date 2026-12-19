@@ -139,10 +139,20 @@ impl MenuButton {
             return;
         }
 
+        let duration = cx.theme().motion().popup_exit_duration();
+        if duration.is_zero() || cx.reduce_motion() {
+            self.open = false;
+            self.closing = false;
+            self.motion_epoch = self.motion_epoch.wrapping_add(1);
+            self.open_path.clear();
+            self.selected_path.clear();
+            cx.notify();
+            return;
+        }
+
         self.closing = true;
         self.motion_epoch = self.motion_epoch.wrapping_add(1);
         let epoch = self.motion_epoch;
-        let duration = cx.theme().motion().popup_exit_duration();
 
         cx.spawn(
             move |button: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {

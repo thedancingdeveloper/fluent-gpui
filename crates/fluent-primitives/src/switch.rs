@@ -148,25 +148,30 @@ impl RenderOnce for Switch {
         let ring = focus
             .as_ref()
             .is_some_and(|h| is_keyboard_focused(h, window));
-        let el = el.child(
-            div()
-                .id("switch-knob")
-                .debug_selector(|| "switch-knob".into())
-                .absolute()
-                .size(px(12.0))
-                .when(!disabled, |d| {
-                    d.group_hover("fluent-switch", |s| s.size(px(14.0)))
-                        .group_active("fluent-switch", move |s| s.w(px(press_w)).h(px(14.0)))
-                })
-                .ml(px(to_ml))
-                .rounded(px(theme.radii.pill))
-                .bg(thumb_color)
-                .with_animation(
-                    ElementId::from(("switch-thumb", on as u64)),
-                    Animation::new(motion.popup_enter_duration()).with_easing(ease_out_quint()),
-                    move |thumb, delta| thumb.ml(px(from_ml + (to_ml - from_ml) * delta)),
-                ),
-        );
+        let knob_duration = motion.popup_enter_duration();
+        let knob = div()
+            .id("switch-knob")
+            .debug_selector(|| "switch-knob".into())
+            .absolute()
+            .size(px(12.0))
+            .when(!disabled, |d| {
+                d.group_hover("fluent-switch", |s| s.size(px(14.0)))
+                    .group_active("fluent-switch", move |s| s.w(px(press_w)).h(px(14.0)))
+            })
+            .ml(px(to_ml))
+            .rounded(px(theme.radii.pill))
+            .bg(thumb_color);
+        let knob_el = if knob_duration.is_zero() || cx.reduce_motion() {
+            knob.into_any_element()
+        } else {
+            knob.with_animation(
+                ElementId::from(("switch-thumb", on as u64)),
+                Animation::new(knob_duration).with_easing(ease_out_quint()),
+                move |thumb, delta| thumb.ml(px(from_ml + (to_ml - from_ml) * delta)),
+            )
+            .into_any_element()
+        };
+        let el = el.child(knob_el);
         focus_ring(el, ring, &theme.colors, px(theme.radii.pill))
     }
 }

@@ -398,7 +398,7 @@ impl RenderOnce for SelectableList {
             SelectableListState::Ready if count == 0 => {
                 return root.child(status_panel(
                     self.empty_text,
-                    colors.on_subtle_disabled,
+                    colors.placeholder,
                     row_height,
                     &typography,
                 ));

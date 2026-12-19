@@ -567,8 +567,10 @@ impl Render for TokenInput {
         } else {
             SharedString::from(format!("{}_", self.query))
         };
-        let query_color = if self.query.is_empty() {
-            colors.on_subtle_disabled
+        let query_color = if self.disabled {
+            colors.on_neutral_disabled
+        } else if self.query.is_empty() {
+            colors.placeholder
         } else {
             colors.on_neutral
         };
