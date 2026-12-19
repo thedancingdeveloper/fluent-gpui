@@ -171,24 +171,34 @@ impl RenderOnce for ProgressBar {
         };
 
         let indicator = if self.indeterminate {
-            let duration = theme.motion().progress_loop();
-            let animation_id = (self.id.clone(), "animation");
-            div()
-                .absolute()
-                .h_full()
-                .w(relative(INDETERMINATE_WIDTH))
-                .rounded(px(theme.radii.pill))
-                .bg(indicator_color)
-                .with_animation(
-                    animation_id,
-                    Animation::new(duration).repeat(),
-                    |segment, delta| {
-                        segment.left(relative(
-                            delta * (1.0 + INDETERMINATE_WIDTH) - INDETERMINATE_WIDTH,
-                        ))
-                    },
-                )
-                .into_any_element()
+            if cx.reduce_motion() || theme.motion().fast_duration().is_zero() {
+                div()
+                    .h_full()
+                    .w_full()
+                    .rounded(px(theme.radii.pill))
+                    .bg(indicator_color)
+                    .opacity(0.6)
+                    .into_any_element()
+            } else {
+                let duration = theme.motion().progress_loop();
+                let animation_id = (self.id.clone(), "animation");
+                div()
+                    .absolute()
+                    .h_full()
+                    .w(relative(INDETERMINATE_WIDTH))
+                    .rounded(px(theme.radii.pill))
+                    .bg(indicator_color)
+                    .with_animation(
+                        animation_id,
+                        Animation::new(duration).repeat(),
+                        |segment, delta| {
+                            segment.left(relative(
+                                delta * (1.0 + INDETERMINATE_WIDTH) - INDETERMINATE_WIDTH,
+                            ))
+                        },
+                    )
+                    .into_any_element()
+            }
         } else {
             let motion = theme.motion();
             let change = change.expect("tracked for determinate bars");
@@ -299,6 +309,24 @@ mod tests {
             .advance_clock(std::time::Duration::from_millis(200));
         cx.run_until_parked();
         assert_eq!(fill_width(cx), 150.0, "ends at the new value");
+    }
+
+    #[gpui::test]
+    fn reduced_motion_snaps_progress_bar_value_immediately(cx: &mut TestAppContext) {
+        let (host, cx) = open_fluent_test_window(cx, |_, _| ValueHost(0.25));
+        cx.update(|_, app| fluent_core::Theme::set_reduced_motion(app, true));
+        assert_eq!(fill_width(cx), 50.0);
+
+        host.update(cx, |h, cx| {
+            h.0 = 0.75;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            fill_width(cx),
+            150.0,
+            "reduced motion skips tweening and jumps straight to target width"
+        );
     }
 
     use super::*;

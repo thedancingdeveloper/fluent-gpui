@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fluent_core::{TextRampExt as _, Theme, ThemeMode, ThemeProvider as _};
+use fluent_core::{system_reduced_motion, TextRampExt as _, Theme, ThemeMode, ThemeProvider as _};
 use fluent_layout::{modal::ModalStack, ModalHost, ToastStack, Workspace};
 use gpui::{
     div, point, prelude::*, px, size, App, AssetSource, Bounds, Context, Entity, IntoElement,
@@ -99,6 +99,7 @@ pub struct FluentApp {
     window_status: Option<SharedString>,
     on_window_should_close: Option<WindowShouldCloseHandler>,
     theme_mode: ThemeMode,
+    reduced_motion: Option<bool>,
     assets: Option<Arc<dyn AssetSource>>,
 }
 
@@ -115,6 +116,7 @@ impl FluentApp {
             window_status: None,
             on_window_should_close: None,
             theme_mode: ThemeMode::Dark,
+            reduced_motion: None,
             assets: None,
         }
     }
@@ -185,6 +187,14 @@ impl FluentApp {
         self
     }
 
+    /// Override the operating system's reduced-motion preference (`true` disables
+    /// non-essential animations and shortens transitions to 0 ms; `false` forces
+    /// normal motion). When unset, [`FluentApp::run`] follows [`system_reduced_motion`].
+    pub fn reduced_motion(mut self, reduced_motion: bool) -> Self {
+        self.reduced_motion = Some(reduced_motion);
+        self
+    }
+
     /// Public API item.
     pub fn assets(mut self, assets: impl AssetSource) -> Self {
         self.assets = Some(Arc::new(assets));
@@ -205,11 +215,15 @@ impl FluentApp {
         let window_status = self.window_status;
         let on_window_should_close = self.on_window_should_close;
         let theme_mode = self.theme_mode;
+        let reduced_motion = self.reduced_motion;
         let assets = self.assets;
 
         gpui_platform::application()
             .with_assets(FluentAssets::new(assets))
             .run(move |cx: &mut App| {
+                let initial_reduced_motion =
+                    reduced_motion.unwrap_or_else(|| cx.reduce_motion() || system_reduced_motion());
+                cx.set_reduce_motion(initial_reduced_motion);
                 let apply_system_theme = |cx: &mut App, appearance| {
                     match ThemeMode::from_window_appearance(appearance) {
                         ThemeMode::Dark => Theme::apply_dark(cx),
@@ -237,6 +251,7 @@ impl FluentApp {
                     }
                 }
                 init_app_services(cx);
+                Theme::set_reduced_motion(cx, initial_reduced_motion);
                 let mut window_title = WindowTitle::new(title.clone());
                 if let Some(status) = window_status.clone() {
                     window_title = window_title.with_status(status);
@@ -527,13 +542,15 @@ mod tests {
     fn builder_stores_app_id_and_status() {
         let app = FluentApp::new("App")
             .app_id("org.example.App")
-            .window_status("Ready");
+            .window_status("Ready")
+            .reduced_motion(true);
 
         assert_eq!(app.app_id.as_deref(), Some("org.example.App"));
         assert_eq!(
             app.window_status.as_ref().map(|s| s.as_ref()),
             Some("Ready")
         );
+        assert_eq!(app.reduced_motion, Some(true));
     }
 
     #[gpui::test]

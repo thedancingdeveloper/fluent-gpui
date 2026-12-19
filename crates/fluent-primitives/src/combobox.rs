@@ -232,10 +232,18 @@ impl Combobox {
             return;
         }
 
+        let duration = cx.theme().motion().popup_exit_duration();
+        if duration.is_zero() || cx.reduce_motion() {
+            self.open = false;
+            self.closing = false;
+            self.motion_epoch = self.motion_epoch.wrapping_add(1);
+            cx.notify();
+            return;
+        }
+
         self.closing = true;
         self.motion_epoch = self.motion_epoch.wrapping_add(1);
         let epoch = self.motion_epoch;
-        let duration = cx.theme().motion().popup_exit_duration();
 
         cx.spawn(
             move |combo: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
@@ -379,7 +387,7 @@ impl Render for Combobox {
         let fg = if self.disabled {
             colors.on_neutral_disabled
         } else if self.query.is_empty() {
-            colors.on_subtle_disabled
+            colors.placeholder
         } else {
             colors.on_neutral
         };
@@ -559,7 +567,7 @@ impl Render for Combobox {
                         .flex()
                         .items_center()
                         .text_ramp(&typography.body)
-                        .text_color(colors.on_subtle_disabled)
+                        .text_color(colors.placeholder)
                         .child("No matches"),
                 );
             }

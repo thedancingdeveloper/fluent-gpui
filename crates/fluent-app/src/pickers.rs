@@ -219,9 +219,10 @@ impl RenderOnce for FilePickerField {
             .map(Path::display)
             .map(|path| path.to_string())
             .unwrap_or_else(|| self.placeholder.to_string());
-        let muted = self.path.is_none() || self.disabled;
-        let text_color = if muted {
-            theme.colors.neutral_foreground_3.default
+        let text_color = if self.disabled {
+            theme.colors.on_neutral_disabled
+        } else if self.path.is_none() {
+            theme.colors.placeholder
         } else {
             theme.colors.neutral_foreground_1.default
         };

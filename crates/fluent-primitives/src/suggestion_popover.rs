@@ -329,7 +329,7 @@ impl RenderOnce for SuggestionPopover {
                     .flex()
                     .items_center()
                     .text_ramp(&typography.body)
-                    .text_color(colors.on_subtle_disabled)
+                    .text_color(colors.placeholder)
                     .child(self.empty_text),
             );
         } else {

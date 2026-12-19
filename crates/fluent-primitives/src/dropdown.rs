@@ -196,10 +196,18 @@ impl Dropdown {
             return;
         }
 
+        let duration = cx.theme().motion().popup_exit_duration();
+        if duration.is_zero() || cx.reduce_motion() {
+            self.open = false;
+            self.closing = false;
+            self.motion_epoch = self.motion_epoch.wrapping_add(1);
+            cx.notify();
+            return;
+        }
+
         self.closing = true;
         self.motion_epoch = self.motion_epoch.wrapping_add(1);
         let epoch = self.motion_epoch;
-        let duration = cx.theme().motion().popup_exit_duration();
 
         cx.spawn(
             move |dropdown: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
@@ -322,7 +330,7 @@ impl Render for Dropdown {
         let fg = if self.disabled {
             colors.on_neutral_disabled
         } else if self.selected.is_none() {
-            colors.on_subtle_disabled
+            colors.placeholder
         } else {
             colors.on_neutral
         };
@@ -486,7 +494,7 @@ impl Render for Dropdown {
                         .flex()
                         .items_center()
                         .text_ramp(&typography.body)
-                        .text_color(colors.on_subtle_disabled)
+                        .text_color(colors.placeholder)
                         .child("No options"),
                 );
             }
@@ -608,6 +616,23 @@ mod tests {
         dropdown.update(cx, |dropdown, _| {
             assert!(dropdown.open);
             assert!(!dropdown.closing);
+        });
+    }
+
+    #[gpui::test]
+    fn reduced_motion_closes_dropdown_popup_immediately(cx: &mut TestAppContext) {
+        init_fluent_test(cx);
+        cx.update(|app| fluent_core::Theme::set_reduced_motion(app, true));
+
+        let dropdown = cx.new(|_| Dropdown::new("test-dropdown").option("one", "One"));
+        dropdown.update(cx, |dropdown, cx| {
+            dropdown.open_popup(cx);
+            assert!(dropdown.open);
+            dropdown.close_popup(cx);
+            assert!(
+                !dropdown.open && !dropdown.closing,
+                "reduced motion closes popup without exit animation delay"
+            );
         });
     }
 
