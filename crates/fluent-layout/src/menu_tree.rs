@@ -696,7 +696,7 @@ pub(crate) fn shortcut_column(shortcut: SharedString, env: &MenuRenderEnv) -> An
         .flex_none()
         .pl(px(env.spacing.xxl))
         .text_ramp(&env.typography.caption)
-        .text_color(env.colors.on_subtle_disabled)
+        .text_color(env.colors.placeholder)
         .child(
             div()
                 .debug_selector(move || text_selector.clone())

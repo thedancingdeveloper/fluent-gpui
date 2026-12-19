@@ -61,25 +61,30 @@ impl Default for Spinner {
 impl RenderOnce for Spinner {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let color = self.color.unwrap_or(cx.theme().colors.accent);
+        let reduce_motion = cx.reduce_motion() || cx.theme().motion().fast_duration().is_zero();
+        let icon = svg()
+            .path("icons/spinner.svg")
+            .size(px(self.size))
+            .text_color(color);
+        let icon_el = if reduce_motion {
+            icon.into_any_element()
+        } else {
+            icon.with_animation(
+                (self.id.clone(), "animation"),
+                Animation::new(cx.theme().motion().spinner_loop()).repeat(),
+                |svg, delta| {
+                    svg.with_transformation(Transformation::rotate(gpui::percentage(delta)))
+                },
+            )
+            .into_any_element()
+        };
 
         div()
-            .id(self.id.clone())
+            .id(self.id)
             .role(Role::ProgressIndicator)
             .aria_label(self.label)
             .size(px(self.size))
-            .child(
-                svg()
-                    .path("icons/spinner.svg")
-                    .size(px(self.size))
-                    .text_color(color)
-                    .with_animation(
-                        (self.id, "animation"),
-                        Animation::new(cx.theme().motion().spinner_loop()).repeat(),
-                        |svg, delta| {
-                            svg.with_transformation(Transformation::rotate(gpui::percentage(delta)))
-                        },
-                    ),
-            )
+            .child(icon_el)
     }
 }
 

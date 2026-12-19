@@ -86,8 +86,8 @@ pub use colors::{
 };
 pub use components::{ComponentTokens, RowDensity};
 pub use motion::{
-    popup_motion_surface, toast_motion_surface, track_value_change, MotionCurve, MotionTokens,
-    ValueChange,
+    popup_motion_surface, system_reduced_motion, toast_motion_surface, track_value_change,
+    MotionCurve, MotionTokens, ValueChange,
 };
 pub use radii::RadiiTokens;
 pub use shadows::ShadowTokens;
@@ -254,10 +254,10 @@ mod tests {
     fn dark_accent_has_blue_hue() {
         let theme = Theme::dark();
         let h = theme.colors.accent.h;
-        // Fluent 2 brand blue #115EA3 is ~207° → 0.575 in 0-1 range
+        // Fluent 2 brand blue #479EF5 is ~210° → 0.583 in 0-1 range
         assert!(
-            (h - 0.575).abs() < 0.02,
-            "dark accent hue = {h:.3}, expected ~0.575"
+            (h - 0.583).abs() < 0.02,
+            "dark accent hue = {h:.3}, expected ~0.583"
         );
     }
 
@@ -322,7 +322,7 @@ mod tests {
     fn light_and_dark_accent_differ() {
         let dark = Theme::dark();
         let light = Theme::light();
-        // Dark uses #115EA3, light uses #0078D4 — different lightness
+        // Dark uses #479EF5, light uses #0078D4 — different lightness
         assert!(
             (dark.colors.accent.l - light.colors.accent.l).abs() > 0.05,
             "dark accent l={} light accent l={}",

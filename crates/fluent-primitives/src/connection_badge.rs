@@ -85,22 +85,23 @@ impl RenderOnce for ConnectionBadge {
         let dot_color = fg;
         let dot = div().size(px(8.0)).rounded(px(radii.pill)).bg(dot_color);
 
-        let dot_el: gpui::AnyElement = if pulses {
-            dot.with_animation(
-                self.id.clone(),
-                Animation::new(theme.motion().pulse_loop())
-                    .repeat()
-                    .with_easing(pulsating_between(0.35, 1.0)),
-                move |this, delta| {
-                    let mut c = dot_color;
-                    c.a = delta;
-                    this.bg(c)
-                },
-            )
-            .into_any_element()
-        } else {
-            dot.into_any_element()
-        };
+        let dot_el: gpui::AnyElement =
+            if pulses && !cx.reduce_motion() && !theme.motion().fast_duration().is_zero() {
+                dot.with_animation(
+                    self.id.clone(),
+                    Animation::new(theme.motion().pulse_loop())
+                        .repeat()
+                        .with_easing(pulsating_between(0.35, 1.0)),
+                    move |this, delta| {
+                        let mut c = dot_color;
+                        c.a = delta;
+                        this.bg(c)
+                    },
+                )
+                .into_any_element()
+            } else {
+                dot.into_any_element()
+            };
 
         div()
             .id((self.id.clone(), "status"))

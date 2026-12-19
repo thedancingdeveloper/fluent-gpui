@@ -93,7 +93,7 @@ impl RenderOnce for AppDot {
             .flex()
             .items_center()
             .justify_center()
-            .text_color(cx.theme().colors.on_accent)
+            .text_color(gpui::white())
             .font_weight(FontWeight::BOLD)
             .text_size(px(text_size))
             .line_height(px(text_size.round()))

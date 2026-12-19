@@ -482,7 +482,7 @@ impl RibbonBar {
         let spacing = tokens.spacing;
         let typography = tokens.typography;
         let components = tokens.components;
-        let label_fg = colors.on_subtle_disabled;
+        let label_fg = colors.placeholder;
 
         // Button area
         // No items_center here — children stretch to full height by default.
@@ -908,7 +908,7 @@ impl Render for RibbonBar {
                         .self_center()
                         .px(px(spacing.sm))
                         .text_ramp(&typography.caption)
-                        .text_color(colors.on_subtle_disabled)
+                        .text_color(colors.placeholder)
                         .child(label),
                 )
             })

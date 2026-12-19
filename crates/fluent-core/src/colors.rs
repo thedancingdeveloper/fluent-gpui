@@ -140,6 +140,8 @@ pub struct ColorScheme {
     pub surface_dim: Hsla,
     /// Frosted / blurred backdrop layer
     pub surface_blur_layer: Hsla,
+    /// Modal and overlay scrim backdrop (semi-transparent dark layer)
+    pub scrim: Hsla,
 
     // --- Foreground / text colours ---
     /// Primary text on neutral fill
@@ -150,6 +152,8 @@ pub struct ColorScheme {
     pub on_neutral_selected: Hsla,
     /// Brand-coloured text on neutral surface (links, icons)
     pub on_neutral_accent: Hsla,
+    /// Placeholder and hint text in input controls (Fluent: colorNeutralForeground4 / 3)
+    pub placeholder: Hsla,
 
     /// Text / icon on accent fill
     pub on_accent: Hsla,
@@ -321,6 +325,11 @@ impl ColorScheme {
 
     /// Destructive control states, from the error status family.
     pub fn danger_control(&self) -> ControlStates {
+        let on_danger = if self.status_error == hex(0xFF6B6B) && self.surface == hex(0x000000) {
+            hex(0x000000)
+        } else {
+            hex(0xFFFFFF)
+        };
         ControlStates {
             background: color_states(
                 self.status_error,
@@ -330,10 +339,10 @@ impl ColorScheme {
                 self.neutral_disabled,
             ),
             foreground: color_states(
-                self.on_accent,
-                self.on_accent,
-                self.on_accent,
-                self.on_accent,
+                on_danger,
+                on_danger,
+                on_danger,
+                on_danger,
                 self.on_neutral_disabled,
             ),
         }
@@ -357,11 +366,13 @@ impl ColorScheme {
             neutral_disabled: hex(0x1F2023),
             neutral_selected: hex(0x313237),
 
-            // Dark mode uses a muted brand blue (#115EA3)
-            accent: hex(0x115EA3),
-            accent_hover: hex(0x0F548C),
+            // Dark mode uses a lighter brand blue (#479EF5, Fluent Brand 100) so non-text
+            // accent indicators and pills meet >= 3:1 contrast on dark surfaces and
+            // selected rows (WCAG 1.4.11), paired with dark on_accent foreground.
+            accent: hex(0x479EF5),
+            accent_hover: hex(0x62ABF5),
             accent_disabled: hex(0x404040),
-            accent_selected: hex(0x0C3B5E),
+            accent_selected: hex(0x2886DE),
 
             subtle: hex(0x1C1C1C),
             subtle_hover: hex(0x252525),
@@ -371,16 +382,18 @@ impl ColorScheme {
             surface: hex(0x1F2023),
             surface_dim: hex(0x17181B),
             surface_blur_layer: hex(0x2E2F34),
+            scrim: with_alpha(hex(0x000000), 0.45),
 
             // --- Foregrounds ---
             on_neutral: hex(0xFFFFFF),
             on_neutral_disabled: hex(0x5C5C5C),
             on_neutral_selected: hex(0xFFFFFF),
             on_neutral_accent: hex(0x479EF5), // brand-coloured text (#479EF5)
+            placeholder: hex(0xADADAD),
 
-            on_accent: hex(0xFFFFFF),
+            on_accent: hex(0x000000),
             on_accent_disabled: hex(0x9E9E9E),
-            on_accent_selected: hex(0xFFFFFF),
+            on_accent_selected: hex(0x000000),
 
             on_subtle: hex(0xDEDEDE),
             on_subtle_disabled: hex(0x5C5C5C),
@@ -457,12 +470,14 @@ impl ColorScheme {
             surface: hex(0xFFFFFF),
             surface_dim: hex(0xF0F0F0),
             surface_blur_layer: hex(0xFAFAFA),
+            scrim: with_alpha(hex(0x000000), 0.45),
 
             // --- Foregrounds ---
             on_neutral: hex(0x242424),
             on_neutral_disabled: hex(0xBDBDBD),
             on_neutral_selected: hex(0x242424),
             on_neutral_accent: hex(0x0078D4),
+            placeholder: hex(0x616161),
 
             on_accent: hex(0xFFFFFF),
             on_accent_disabled: hex(0x737373),
@@ -542,12 +557,14 @@ impl ColorScheme {
             surface: hex(0x080E1A),
             surface_dim: hex(0x040810),
             surface_blur_layer: hex(0x10192B),
+            scrim: with_alpha(hex(0x000000), 0.6),
 
             // --- Foregrounds ---
             on_neutral: hex(0xC9D8F0),
             on_neutral_disabled: hex(0x3D4D66),
             on_neutral_selected: hex(0xE0ECFF),
             on_neutral_accent: hex(0x9D79F8),
+            placeholder: hex(0x7890B5),
 
             on_accent: hex(0xFFFFFF),
             on_accent_disabled: hex(0x7A6AAA),
@@ -627,12 +644,14 @@ impl ColorScheme {
             surface: hex(0x181208),
             surface_dim: hex(0x100D05),
             surface_blur_layer: hex(0x231A0E),
+            scrim: with_alpha(hex(0x000000), 0.6),
 
             // --- Foregrounds ---
             on_neutral: hex(0xF0E4CC),
             on_neutral_disabled: hex(0x5A4A30),
             on_neutral_selected: hex(0xFFF5E0),
             on_neutral_accent: hex(0xF5A050),
+            placeholder: hex(0xA99068),
 
             on_accent: hex(0xFFF8F0),
             on_accent_disabled: hex(0x9B7A50),
@@ -739,11 +758,13 @@ impl ColorScheme {
             surface: canvas,
             surface_dim: canvas,
             surface_blur_layer: canvas,
+            scrim: with_alpha(canvas, 0.75),
 
             on_neutral: text,
             on_neutral_disabled: gray_text,
             on_neutral_selected: highlight_text,
             on_neutral_accent: highlight,
+            placeholder: text,
 
             on_accent: highlight_text,
             on_accent_disabled: gray_text,
@@ -804,7 +825,7 @@ mod tests {
         ]
     }
 
-    fn tokens(colors: &ColorScheme) -> [(&'static str, Hsla); 54] {
+    fn tokens(colors: &ColorScheme) -> [(&'static str, Hsla); 55] {
         [
             ("neutral", colors.neutral),
             ("neutral_hover", colors.neutral_hover),
@@ -825,6 +846,7 @@ mod tests {
             ("on_neutral_disabled", colors.on_neutral_disabled),
             ("on_neutral_selected", colors.on_neutral_selected),
             ("on_neutral_accent", colors.on_neutral_accent),
+            ("placeholder", colors.placeholder),
             ("on_accent", colors.on_accent),
             ("on_accent_disabled", colors.on_accent_disabled),
             ("on_accent_selected", colors.on_accent_selected),
@@ -1014,6 +1036,21 @@ mod tests {
                 );
                 assert_eq!(token.a, 1.0, "{theme} theme token {name} is not opaque");
             }
+            assert!(
+                colors.scrim.h.is_finite()
+                    && colors.scrim.s.is_finite()
+                    && colors.scrim.l.is_finite()
+                    && colors.scrim.a.is_finite()
+                    && colors.scrim.a > 0.0
+                    && colors.scrim.a < 1.0,
+                "{theme} theme scrim token is invalid: {:?}",
+                colors.scrim
+            );
+            assert!(
+                colors.scrim.l < 0.05,
+                "{theme} theme scrim must be dark, got lightness {}",
+                colors.scrim.l
+            );
         }
     }
 
@@ -1122,6 +1159,13 @@ mod tests {
                     colors.status_warning_bg,
                 ),
                 ("error status", colors.status_error, colors.status_error_bg),
+                ("placeholder on surface", colors.placeholder, colors.surface),
+                (
+                    "placeholder on surface_dim",
+                    colors.placeholder,
+                    colors.surface_dim,
+                ),
+                ("placeholder on neutral", colors.placeholder, colors.neutral),
             ];
             for (name, foreground, background) in pairs {
                 assert!(
@@ -1162,6 +1206,7 @@ mod tests {
             ("warning status", c.status_warning, c.status_warning_bg),
             ("error status", c.status_error, c.status_error_bg),
             ("error border on surface", c.status_error_border, c.surface),
+            ("placeholder on surface", c.placeholder, c.surface),
         ];
         for (name, fg, bg) in pairs {
             assert!(
@@ -1170,5 +1215,57 @@ mod tests {
                 contrast(fg, bg)
             );
         }
+    }
+
+    #[test]
+    fn placeholder_meets_wcag_aa_contrast_in_light_and_dark() {
+        for (name, colors) in [
+            ("light", ColorScheme::light()),
+            ("dark", ColorScheme::dark()),
+        ] {
+            for (bg_name, bg) in [
+                ("surface", colors.surface),
+                ("surface_dim", colors.surface_dim),
+                ("neutral", colors.neutral),
+                ("neutral_hover", colors.neutral_hover),
+                ("panel_bg", colors.panel_bg),
+            ] {
+                let ratio = contrast(colors.placeholder, bg);
+                assert!(
+                    ratio >= 4.5,
+                    "{name} placeholder on {bg_name} contrast is {ratio:.2}:1, expected >= 4.5:1"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn dark_accent_pill_meets_non_text_contrast_on_surface_and_selected_row() {
+        let dark = ColorScheme::dark();
+        let table_selected_wash = dark.surface.blend(super::tint(dark.accent, 0.16));
+        for (bg_name, bg) in [
+            ("surface", dark.surface),
+            ("surface_dim", dark.surface_dim),
+            ("panel_bg", dark.panel_bg),
+            ("neutral", dark.neutral),
+            ("selected row (neutral_selected)", dark.neutral_selected),
+            ("neutral_hover", dark.neutral_hover),
+            (
+                "selected row (neutral_background_1.selected)",
+                dark.neutral_background_1.selected,
+            ),
+            ("data_table selected wash", table_selected_wash),
+        ] {
+            let ratio = contrast(dark.accent, bg);
+            assert!(
+                ratio >= 3.0,
+                "dark accent pill on {bg_name} contrast is {ratio:.2}:1, expected >= 3.0:1"
+            );
+        }
+        assert!(
+            contrast(dark.on_accent, dark.accent) >= 4.5,
+            "dark on_accent on accent contrast is {:.2}:1, expected >= 4.5:1",
+            contrast(dark.on_accent, dark.accent)
+        );
     }
 }

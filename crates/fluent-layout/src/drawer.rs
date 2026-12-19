@@ -213,24 +213,26 @@ impl Render for Drawer {
             window.focus(&self.focus_handle, cx);
         }
 
-        let backdrop = {
-            let mut color = colors.surface_dim;
-            color.a = 0.6;
-            color
-        };
+        let backdrop = colors.scrim;
         let motion_id = ("drawer-motion", width.to_bits());
-        let animated_surface = surface.with_animation(
-            motion_id,
-            Animation::new(duration).with_easing(ease_out_quint()),
-            move |surface, delta| {
-                let offset = width * (1.0 - delta);
-                if on_right {
-                    surface.mr(px(-offset))
-                } else {
-                    surface.ml(px(-offset))
-                }
-            },
-        );
+        let animated_surface = if duration.is_zero() || cx.reduce_motion() {
+            surface.into_any_element()
+        } else {
+            surface
+                .with_animation(
+                    motion_id,
+                    Animation::new(duration).with_easing(ease_out_quint()),
+                    move |surface, delta| {
+                        let offset = width * (1.0 - delta);
+                        if on_right {
+                            surface.mr(px(-offset))
+                        } else {
+                            surface.ml(px(-offset))
+                        }
+                    },
+                )
+                .into_any_element()
+        };
 
         div()
             .id("drawer-overlay")

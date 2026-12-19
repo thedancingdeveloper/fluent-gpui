@@ -479,7 +479,7 @@ impl Render for CommandPalette {
         };
 
         let input_text_color = if self.query.is_empty() {
-            colors.on_subtle_disabled
+            colors.placeholder
         } else {
             colors.on_neutral
         };
@@ -640,7 +640,7 @@ impl Render for CommandPalette {
                     .items_center()
                     .justify_center()
                     .text_ramp(&typography.body)
-                    .text_color(colors.on_subtle_disabled)
+                    .text_color(colors.placeholder)
                     .child("No results"),
             );
         }
@@ -696,7 +696,7 @@ impl Render for CommandPalette {
                     .child(
                         div()
                             .text_ramp(&typography.caption)
-                            .text_color(colors.on_subtle_disabled)
+                            .text_color(colors.placeholder)
                             .child("↑↓ navigate · ↵ select · Esc close"),
                     ),
             );
@@ -716,8 +716,10 @@ impl Render for CommandPalette {
             .child(
                 div()
                     .id("palette-backdrop")
+                    .debug_selector(|| "palette-backdrop".into())
                     .absolute()
                     .inset_0()
+                    .bg(colors.scrim)
                     .on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(|p: &mut CommandPalette, _, _, cx| {

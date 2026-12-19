@@ -754,10 +754,18 @@ impl DateTimePicker {
             return;
         }
 
+        let duration = cx.theme().motion().popup_exit_duration();
+        if duration.is_zero() || cx.reduce_motion() {
+            self.open = false;
+            self.closing = false;
+            self.motion_epoch = self.motion_epoch.wrapping_add(1);
+            cx.notify();
+            return;
+        }
+
         self.closing = true;
         self.motion_epoch = self.motion_epoch.wrapping_add(1);
         let epoch = self.motion_epoch;
-        let duration = cx.theme().motion().popup_exit_duration();
 
         cx.spawn(
             move |picker: gpui::WeakEntity<Self>, cx: &mut gpui::AsyncApp| {
@@ -900,7 +908,7 @@ impl Render for DateTimePicker {
         let fg = if self.disabled {
             colors.on_neutral_disabled
         } else if self.value.is_none() {
-            colors.on_subtle_disabled
+            colors.placeholder
         } else {
             colors.on_neutral
         };

@@ -50,7 +50,7 @@ pub(crate) fn status_block(
     let color = match kind {
         DataStatusKind::Error => colors.status_error,
         DataStatusKind::Loading => colors.on_subtle,
-        DataStatusKind::Empty | DataStatusKind::NoResults => colors.on_subtle_disabled,
+        DataStatusKind::Empty | DataStatusKind::NoResults => colors.placeholder,
     };
     div()
         .id(id)

@@ -57,17 +57,25 @@ impl RenderOnce for Skeleton {
             None => block.flex_1(),
         };
 
-        block.bg(base).with_animation(
-            self.id,
-            Animation::new(cx.theme().motion().skeleton_loop())
-                .repeat()
-                .with_easing(pulsating_between(0.0, 1.0)),
-            move |this, delta| {
-                let mut c = base;
-                c.l = base.l + (peak.l - base.l) * delta;
-                this.bg(c)
-            },
-        )
+        let reduce_motion = cx.reduce_motion() || cx.theme().motion().fast_duration().is_zero();
+        let block = block.bg(base);
+        if reduce_motion {
+            block.into_any_element()
+        } else {
+            block
+                .with_animation(
+                    self.id,
+                    Animation::new(cx.theme().motion().skeleton_loop())
+                        .repeat()
+                        .with_easing(pulsating_between(0.0, 1.0)),
+                    move |this, delta| {
+                        let mut c = base;
+                        c.l = base.l + (peak.l - base.l) * delta;
+                        this.bg(c)
+                    },
+                )
+                .into_any_element()
+        }
     }
 }
 
@@ -155,28 +163,35 @@ impl RenderOnce for SkeletonRow {
         let bar1_id: ElementId = SharedString::from(format!("{}-line1", prefix)).into();
         let bar2_id: ElementId = SharedString::from(format!("{}-line2", prefix)).into();
 
+        let reduce_motion = cx.reduce_motion() || cx.theme().motion().fast_duration().is_zero();
+        let circle = div()
+            .size(px(self.avatar_size))
+            .rounded(px(cx.theme().radii.pill))
+            .bg(base);
+        let circle_el = if reduce_motion {
+            circle.into_any_element()
+        } else {
+            circle
+                .with_animation(
+                    circle_id,
+                    Animation::new(cx.theme().motion().skeleton_loop())
+                        .repeat()
+                        .with_easing(pulsating_between(0.0, 1.0)),
+                    move |this, delta| {
+                        let mut c = base;
+                        c.l = base.l + lightness_delta * delta;
+                        this.bg(c)
+                    },
+                )
+                .into_any_element()
+        };
+
         div()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(10.0))
-            .child(
-                div()
-                    .size(px(self.avatar_size))
-                    .rounded(px(cx.theme().radii.pill))
-                    .bg(base)
-                    .with_animation(
-                        circle_id,
-                        Animation::new(cx.theme().motion().skeleton_loop())
-                            .repeat()
-                            .with_easing(pulsating_between(0.0, 1.0)),
-                        move |this, delta| {
-                            let mut c = base;
-                            c.l = base.l + lightness_delta * delta;
-                            this.bg(c)
-                        },
-                    ),
-            )
+            .child(circle_el)
             .child(
                 div()
                     .flex()

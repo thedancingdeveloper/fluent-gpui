@@ -154,11 +154,7 @@ impl Render for ModalHost {
 
         let (top_view, top_size, _) = stack.last().unwrap().clone();
 
-        let backdrop_color = {
-            let mut c = colors.surface_dim;
-            c.a = 0.6;
-            c
-        };
+        let backdrop_color = colors.scrim;
 
         // Modal container dimensions
         let (modal_w, modal_h): (gpui::Length, gpui::Length) = match top_size {
@@ -195,6 +191,7 @@ impl Render for ModalHost {
             .flex()
             .items_center()
             .justify_center()
+            .debug_selector(|| "modal-scrim".into())
             .bg(backdrop_color)
             .on_mouse_down(MouseButton::Left, |_, _, cx| {
                 cx.stop_propagation();
@@ -778,5 +775,46 @@ mod tests {
         assert_eq!(stack_len(cx), 2);
         cx.click_at(point(px(2.), px(2.)), MouseButton::Left, Modifiers::none());
         assert_eq!(stack_len(cx), 2);
+    }
+
+    #[gpui::test]
+    fn message_dialog_and_dialog_paint_consistent_dark_scrim_in_light_and_dark_themes(
+        cx: &mut TestAppContext,
+    ) {
+        let (_, cx) = root(cx);
+
+        for apply_light in [false, true] {
+            cx.update(|_, app| {
+                if apply_light {
+                    Theme::apply_light(app);
+                } else {
+                    Theme::apply_dark(app);
+                }
+                MessageDialog::new("About App", "Version 1.0").show(ModalSize::Fit, app);
+            });
+            cx.run_until_parked();
+            cx.update(|window, app| window.draw(app).clear(app));
+
+            let (expected_scrim, painted_scrim) = cx.update(|window, app| {
+                let scrim = app.theme().colors.scrim;
+                let viewport = window.viewport_size().scale(window.scale_factor());
+                let found = window
+                    .painted_quads()
+                    .iter()
+                    .any(|q| q.bounds.size == viewport && q.background == scrim.into());
+                (scrim, found)
+            });
+            assert!(
+                expected_scrim.l < 0.05 && expected_scrim.a > 0.0,
+                "scrim token must be dark and semi-transparent, got {expected_scrim:?}"
+            );
+            assert!(
+                painted_scrim,
+                "ModalHost must paint full-viewport scrim with theme.colors.scrim (light={apply_light})"
+            );
+
+            cx.update(|_, app| ModalStack::pop(app));
+            cx.run_until_parked();
+        }
     }
 }

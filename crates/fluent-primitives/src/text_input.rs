@@ -653,7 +653,14 @@ impl Element for TextElement {
         };
 
         let (display_text, text_color) = if value.is_empty() {
-            (input.placeholder.clone(), colors.on_subtle_disabled)
+            (
+                input.placeholder.clone(),
+                if input.disabled {
+                    colors.on_neutral_disabled
+                } else {
+                    colors.placeholder
+                },
+            )
         } else if input.disabled {
             (masked_content, colors.on_neutral_disabled)
         } else {

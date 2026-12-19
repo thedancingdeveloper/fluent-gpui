@@ -246,7 +246,7 @@ impl Render for Textarea {
         let text_color = if self.disabled {
             colors.on_neutral_disabled
         } else if self.value.is_empty() {
-            colors.on_subtle_disabled
+            colors.placeholder
         } else {
             colors.on_neutral
         };
