@@ -10,8 +10,6 @@ on:
       - 'scripts/check-zed-rev.sh'
       - 'scripts/release-notes.sh'
       - 'scripts/test-release-notes.sh'
-  schedule:
-    - cron: '23 3 * * *'
   workflow_dispatch:
 
 permissions:
