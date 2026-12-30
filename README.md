@@ -44,18 +44,18 @@ web.
 ## Install
 
 fluent-gpui is distributed by git tag. The latest release is
-[`v4.0.0+zed.ba63a022c9a2`](https://github.com/thedancingdeveloper/fluent-gpui/releases/latest) (the part after `+zed.` is the
+[`v4.1.0+zed.d5a7fa7a2247`](https://github.com/thedancingdeveloper/fluent-gpui/releases/latest) (the part after `+zed.` is the
 Zed commit the vendored GPUI was cut from). Pin one exact tag on every
 `fluent-*` crate you use:
 
 ```toml
 [dependencies]
-fluent-core       = { git = "https://github.com/thedancingdeveloper/fluent-gpui", tag = "v4.0.0+zed.ba63a022c9a2" }
-fluent-primitives = { git = "https://github.com/thedancingdeveloper/fluent-gpui", tag = "v4.0.0+zed.ba63a022c9a2" }
-fluent-app        = { git = "https://github.com/thedancingdeveloper/fluent-gpui", tag = "v4.0.0+zed.ba63a022c9a2" }
+fluent-core       = { git = "https://github.com/thedancingdeveloper/fluent-gpui", tag = "v4.1.0+zed.d5a7fa7a2247" }
+fluent-primitives = { git = "https://github.com/thedancingdeveloper/fluent-gpui", tag = "v4.1.0+zed.d5a7fa7a2247" }
+fluent-app        = { git = "https://github.com/thedancingdeveloper/fluent-gpui", tag = "v4.1.0+zed.d5a7fa7a2247" }
 
 [dev-dependencies]
-fluent-test-utils = { git = "https://github.com/thedancingdeveloper/fluent-gpui", tag = "v4.0.0+zed.ba63a022c9a2" }
+fluent-test-utils = { git = "https://github.com/thedancingdeveloper/fluent-gpui", tag = "v4.1.0+zed.d5a7fa7a2247" }
 ```
 
 > **Not on crates.io (for 4.x).** The names `fluent-core`, `fluent-app`,
@@ -489,7 +489,7 @@ The full list is in [docs/README.md](docs/README.md). Start with:
 ### Upgrading
 
 The 4.0.0 release changes row and chrome sizes and a few signatures. The
-migration steps are in the [4.0.0 section of the changelog](CHANGELOG.md#unreleased-next-release-400).
+migration steps are in the [4.0.0 section of the changelog](CHANGELOG.md#400---2026-11-27).
 It also adds `Scrollbar`, a `Toolbar` "More" menu, `Button::loading`, an
 `.error(bool)` state on text-like inputs, window position save and restore, and
 `RowDensity`.
