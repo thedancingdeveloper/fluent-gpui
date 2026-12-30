@@ -839,7 +839,7 @@ mod tests {
             Host { capture }
         });
         let capture = host.read_with(vcx, |host, _| host.capture.clone());
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         (capture, log, vcx)
     }
 
@@ -935,9 +935,15 @@ mod tests {
         log.borrow_mut().clear();
 
         vcx.simulate_keystrokes("a");
-        key_up(vcx, "a");
-        vcx.simulate_keystrokes("tab");
-        vcx.simulate_keystrokes("tab");
+        // A complete simulated stroke now includes key-up. Hold Tab explicitly.
+        for is_held in [false, true] {
+            vcx.simulate_event(KeyDownEvent {
+                keystroke: plain("tab"),
+                is_held,
+                prefer_character_input: false,
+                scan_code: None,
+            });
+        }
         key_up(vcx, "tab");
 
         assert_eq!(
@@ -1050,7 +1056,10 @@ mod tests {
         vcx.simulate_click(at(1.0, 1.0), Modifiers::default());
         vcx.simulate_keystrokes("escape");
         assert!(grabbed(&capture, vcx));
-        assert_eq!(key(&log), vec![k("escape", "Escape", true)]);
+        assert_eq!(
+            key(&log),
+            vec![k("escape", "Escape", true), k("escape", "Escape", false)]
+        );
     }
 
     #[gpui::test]
@@ -1072,6 +1081,7 @@ mod tests {
                 k("alt", "AltLeft", false),
                 k("shift", "ShiftLeft", true),
                 k("b", "KeyB", true),
+                k("b", "KeyB", false),
                 k("shift", "ShiftLeft", false),
             ]
         );
@@ -1109,17 +1119,17 @@ mod tests {
         let (capture, log, vcx) = setup(cx);
         // Focus events only fire for an active window.
         vcx.update(|window, _| window.activate_window());
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         vcx.simulate_click(at(1.0, 1.0), Modifiers::default());
         assert!(grabbed(&capture, vcx));
         vcx.update(|window, cx| {
             // Draw once so the rendered frame's focus path contains the capture.
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.blur(cx);
             // Focus listeners run when the next frame is drawn.
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         assert!(!grabbed(&capture, vcx));
         assert_eq!(last(&log), "Some(GrabChanged(false))");
     }

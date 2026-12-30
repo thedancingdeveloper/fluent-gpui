@@ -307,6 +307,13 @@ pub enum ForegroundJournalEntry {
         /// When the nested frame request was deferred.
         at: Instant,
     },
+    /// A built scene's presentation was deferred by the platform until a later tick.
+    PresentationDeferred {
+        /// The window whose presentation was deferred.
+        window_id: WindowId,
+        /// When presentation was deferred.
+        at: Instant,
+    },
     /// One or more logical entries were unavailable at this point in the
     /// stream. Consumers must not infer interval boundaries across this gap.
     Discontinuity {
@@ -763,7 +770,7 @@ pub(crate) fn install_foreground_journal(executor: &BackgroundExecutor) -> Foreg
             };
         }
 
-        let executor = executor.scheduler_executor();
+        let executor = gpui_scheduler::BackgroundExecutor::from(executor);
         let (handle, publisher) = ForegroundJournal::new(
             MAX_JOURNAL_ENTRIES,
             MAX_PENDING_JOURNAL_ENTRIES,
@@ -825,16 +832,16 @@ pub(crate) fn install_test_foreground_journal(
     )
 }
 
-/// An executor on a fresh test scheduler, for tests without an app, with the
-/// scheduler's clock, which only moves when the test advances it.
+/// An executor for tests without an app, with its scheduler's clock, which only
+/// moves when the test advances it. Its runtime is gone, so it can't run tasks.
 #[cfg(test)]
 pub(crate) fn test_executor() -> (
     gpui_scheduler::BackgroundExecutor,
     Arc<gpui_scheduler::TestClock>,
 ) {
-    let scheduler = Arc::new(gpui_scheduler::TestScheduler::new(Default::default()));
-    let clock = scheduler.clock();
-    (gpui_scheduler::BackgroundExecutor::new(scheduler), clock)
+    let runtime = gpui_scheduler::TestRuntime::new(Default::default());
+    let scheduler = runtime.scheduler();
+    (scheduler.background(), scheduler.clock())
 }
 
 #[cfg(test)]
@@ -1020,9 +1027,8 @@ pub(crate) fn frame_sample_is_valid(id: WindowId, start: Instant) -> bool {
 // WindowProfiler are bare begin/end call pairs rather than uses of this
 // guard. A caught unwind between a pair leaves `turn_depth` (and potentially
 // the runnable counter) permanently unbalanced, which silently disables
-// idle boundaries for the rest of the process. Zed aborts on panics so
-// this is latent today, but gpui-as-a-library callers may catch unwinds;
-// route all bracketing through this guard.
+// idle boundaries for the rest of the process. Route all bracketing
+// through this guard.
 pub(crate) struct ForegroundTurnGuard;
 
 impl Drop for ForegroundTurnGuard {
@@ -1093,6 +1099,12 @@ pub(crate) fn record_platform_signal(signal: PlatformSignal) {
 pub(crate) fn record_reentrant_frame_skipped(window_id: WindowId, at: Instant) {
     with_journal(|journal| {
         journal.record_marker(ForegroundJournalEntry::ReentrantFrameSkipped { window_id, at });
+    });
+}
+
+pub(crate) fn record_presentation_deferred(window_id: WindowId, at: Instant) {
+    with_journal(|journal| {
+        journal.record_marker(ForegroundJournalEntry::PresentationDeferred { window_id, at });
     });
 }
 
@@ -1498,7 +1510,8 @@ impl IntervalSealer {
                 // dirty timing, but the sealer has no use for them.
                 ForegroundJournalEntry::FrameState(_)
                 | ForegroundJournalEntry::PlatformSignal(_)
-                | ForegroundJournalEntry::ReentrantFrameSkipped { .. } => {}
+                | ForegroundJournalEntry::ReentrantFrameSkipped { .. }
+                | ForegroundJournalEntry::PresentationDeferred { .. } => {}
                 ForegroundJournalEntry::Discontinuity { lost } => self.note_lost(lost),
             }
         }
@@ -1748,7 +1761,7 @@ mod tests {
     fn wake_rechecks_native_visibility(cx: &mut crate::TestAppContext) {
         use crate::PlatformWindow as _;
         let handle = cx.add_window(|_, _| crate::Empty);
-        let platform = cx.test_window(handle.into());
+        let platform = cx.platform().expect_window(handle.into());
         platform.on_visibility_change(Box::new(|_| {}));
         platform.simulate_visibility_change(WindowVisibility::Hidden);
         handle
@@ -2901,7 +2914,8 @@ mod tests {
                 }
                 ForegroundJournalEntry::FrameState(_)
                 | ForegroundJournalEntry::PlatformSignal(_)
-                | ForegroundJournalEntry::ReentrantFrameSkipped { .. } => {}
+                | ForegroundJournalEntry::ReentrantFrameSkipped { .. }
+                | ForegroundJournalEntry::PresentationDeferred { .. } => {}
                 ForegroundJournalEntry::Discontinuity { lost } => {
                     dropped_events += lost;
                     journal_discontinuous = true;

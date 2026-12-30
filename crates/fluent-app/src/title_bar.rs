@@ -1,18 +1,19 @@
 use fluent_core::{LayoutDirection, TextRampExt as _, Theme, ThemeProvider as _, TruncateExt as _};
 use gpui::{
-    div, prelude::*, px, svg, ClickEvent, Context, IntoElement, MouseButton, MouseDownEvent,
-    Render, Role, SharedString, Window, WindowControlArea,
+    div, prelude::*, px, svg, ClickEvent, Context, IntoElement, Render, Role, SharedString, Window,
+    WindowControlArea,
 };
 
 use crate::window_title::WindowTitle;
 
-/// Pixel threshold below which two left-button presses on the title bar are
+#[cfg(not(target_os = "windows"))]
+/// Time threshold below which two left-button presses on the title bar are
 /// treated as a double-click that maximizes / restores the window.
 const DOUBLE_CLICK_WINDOW_MS: u64 = 350;
 
 /// A custom frameless title bar that replaces the OS-provided one.
 ///
-/// Draggable via `window.start_window_move()`. Renders the app title and
+/// Windows handles native caption dragging and snapping. Renders the app title and
 /// window controls (min/max/close) on the right. Enable frameless mode with
 /// `TitlebarOptions { appears_transparent: true }` + `WindowDecorations::Client`.
 pub struct TitleBar {
@@ -23,6 +24,7 @@ pub struct TitleBar {
     /// Public API item.
     pub show_controls: bool,
     follow_window_title: bool,
+    #[cfg(not(target_os = "windows"))]
     last_press_ms: u64,
 }
 
@@ -39,6 +41,7 @@ impl TitleBar {
             icon: None,
             show_controls: true,
             follow_window_title: false,
+            #[cfg(not(target_os = "windows"))]
             last_press_ms: 0,
         }
     }
@@ -107,8 +110,9 @@ impl Render for TitleBar {
 
         // Drag: left-button press starts window move; consecutive presses
         // within DOUBLE_CLICK_WINDOW_MS toggle maximize / restore instead.
+        #[cfg(not(target_os = "windows"))]
         let drag_handler = cx.listener(
-            |this: &mut TitleBar, _: &MouseDownEvent, window: &mut Window, _| {
+            |this: &mut TitleBar, _: &gpui::MouseDownEvent, window: &mut Window, _| {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis() as u64)
@@ -140,7 +144,7 @@ impl Render for TitleBar {
         // Putting on_mouse_down on the full bar would intercept clicks on min/max/close.
         let icon = self.icon.clone();
         let accent_fg = colors.on_neutral_accent;
-        let mut title_area = div()
+        let title_area = div()
             .flex_1()
             .min_w_0()
             .h_full()
@@ -150,8 +154,13 @@ impl Render for TitleBar {
             .when(!rtl, |area| area.pl(px(spacing.md)))
             .when(rtl, |area| area.pr(px(spacing.md)))
             .text_ramp(&typography.caption)
-            .text_color(fg)
-            .on_mouse_down(MouseButton::Left, drag_handler);
+            .text_color(fg);
+
+        // Let DefWindowProc handle drag, snap and double-click exactly once.
+        #[cfg(target_os = "windows")]
+        let mut title_area = title_area.window_control_area(WindowControlArea::Drag);
+        #[cfg(not(target_os = "windows"))]
+        let mut title_area = title_area.on_mouse_down(gpui::MouseButton::Left, drag_handler);
         if let Some(path) = icon {
             title_area = title_area.child(
                 svg()
@@ -281,8 +290,8 @@ mod tests {
 
         for _ in 0..3 {
             vcx.update(|window, app| window.focus_next(app));
-            vcx.run_until_parked();
-            vcx.update(|window, app| window.draw(app).clear(app));
+            vcx.run_until_parked_with_frame();
+            vcx.update(|window, app| window.draw(app));
             let focused = vcx.update(|window, app| window.focused(app));
             assert!(
                 focused.is_none(),

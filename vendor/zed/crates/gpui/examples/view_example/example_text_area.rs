@@ -16,14 +16,14 @@ enum Source {
 }
 
 #[derive(IntoElement)]
-pub struct TextArea {
+pub(super) struct TextArea {
     source: Source,
     rows: usize,
     color: Option<Hsla>,
 }
 
 impl TextArea {
-    pub fn new(value: Entity<String>, rows: usize) -> Self {
+    pub(super) fn new(value: Entity<String>, rows: usize) -> Self {
         Self {
             source: Source::Value(value),
             rows,
@@ -31,7 +31,7 @@ impl TextArea {
         }
     }
 
-    pub fn editor(editor: Entity<Editor>, rows: usize) -> Self {
+    pub(super) fn editor(editor: Entity<Editor>, rows: usize) -> Self {
         Self {
             source: Source::Editor(editor),
             rows,
@@ -39,7 +39,7 @@ impl TextArea {
         }
     }
 
-    pub fn color(mut self, color: Hsla) -> Self {
+    pub(super) fn color(mut self, color: Hsla) -> Self {
         self.color = Some(color);
         self
     }
@@ -56,7 +56,13 @@ impl gpui::View for TextArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let editor = match self.source {
             Source::Value(value) => {
-                window.use_state(cx, move |window, cx| Editor::over(value, window, cx))
+                // Store a handle to the editor, not the editor itself. See `Input`.
+                window
+                    .use_state(cx, |window, cx| {
+                        cx.new(|cx| Editor::over(value, window, cx))
+                    })
+                    .read(cx)
+                    .clone()
             }
             Source::Editor(editor) => editor,
         };

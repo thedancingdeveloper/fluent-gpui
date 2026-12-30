@@ -8,13 +8,13 @@
 
 ## What is GPUI?
 
-GPUI is a GPU-accelerated UI framework for Rust from the creators of [Zed](https://zed.dev) and [Delta](https://delta.dev). It runs natively on macOS, Windows, Linux, and in the browser via WebAssembly (with experimental iOS support), and is free and open source under Apache-2.0.
+GPUI is a GPU-accelerated UI framework for Rust from the creators of [Zed](https://zed.dev) and [Delta](https://delta.dev). It runs natively on macOS, Windows, Linux, and FreeBSD, and in the browser via WebAssembly. iOS support is experimental. GPUI is free and open source under Apache-2.0.
 
 ## Pre-1.0 Status
 
 GPUI is pre-1.0 and evolves actively alongside Zed and Delta, so releases can include breaking API changes.
 
-**Rust version:** GPUI makes no guarantees about a minimum supported Rust version (MSRV) and tracks the latest stable release (`rustup update stable`).
+**Rust version:** GPUI makes no guarantees about a minimum supported Rust version (MSRV) and tracks the latest stable release (`rustup update stable`). [Multithreaded web builds](https://gpui.rs/docs/platforms/web/), the default on web, require nightly Rust.
 
 ## Design Goals
 
@@ -22,6 +22,20 @@ GPUI is pre-1.0 and evolves actively alongside Zed and Delta, so releases can in
 * **Familiar layout & styling:** Flexbox layout alongside spacing, colors, borders, and hover states written as Rust method calls that read like Tailwind classes.
 * **Declarative views, explicit state:** Views build element trees from state like React, without a Virtual DOM or hooks: update a plain Rust struct, call `cx.notify()`, and GPUI draws the next frame.
 * **Proven in production:** Powers [Zed](https://zed.dev) and [Delta](https://delta.dev) every millisecond across desktop and the web.
+
+## Start a desktop app
+
+Install the [system dependencies](https://gpui.rs/docs/installation/#system-dependencies) for your OS, then run:
+
+```sh
+cargo new my-app
+cd my-app
+cargo add gpui gpui_platform --features gpui_platform/font-kit,gpui_platform/wayland,gpui_platform/x11
+```
+
+`gpui` provides the UI types. [`gpui_platform`](https://crates.io/crates/gpui_platform) connects them to your OS. Upgrade both crates together.
+
+To open a window, replace `src/main.rs` with the [quick start example](https://gpui.rs/docs/#write-main) and run `cargo run`.
 
 ## Docs
 

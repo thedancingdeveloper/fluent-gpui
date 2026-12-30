@@ -230,8 +230,8 @@ mod tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     struct Ringed(bool);
@@ -246,7 +246,7 @@ mod tests {
     }
 
     fn ring_quads(cx: &mut gpui::VisualTestContext) -> (usize, usize) {
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.update(|window, app| {
             use fluent_core::ThemeProvider as _;
             let colors = app.theme().colors.clone();
@@ -285,12 +285,12 @@ mod tests {
             move |_, _| Form(log)
         });
         cx.update(|_, app| super::install_focus_keybindings(app));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
 
         // Nothing is focused yet, so the first stop is entered by the window.
         cx.update(|window, app| window.focus_next(app));
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
         press(cx, "enter");
         press(cx, "tab");
         press(cx, "space");
@@ -386,7 +386,7 @@ mod button_family_tests {
             second: host.1,
         });
         cx.update(|_, app| super::install_focus_keybindings(app));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         (first, second, cx)
     }
 
@@ -403,19 +403,19 @@ mod button_family_tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     /// Enter the first Tab stop the way the window does before any key press.
     fn focus_first(cx: &mut VisualTestContext) {
         cx.update(|window, app| window.focus_next(app));
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     fn outer_ring_quads(cx: &mut VisualTestContext) -> usize {
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.update(|window, app| {
             let outer = app.theme().colors.stroke_focus_outer;
             let mut rings: Vec<String> = window
@@ -465,7 +465,7 @@ mod button_family_tests {
             press(cx, "tab");
             assert_eq!(outer_ring_quads(cx), 1, "{kind:?}: keyboard focus");
             cx.click_selector("first");
-            cx.update(|window, app| window.draw(app).clear(app));
+            cx.update(|window, app| window.draw(app));
             assert!(cx.update(|window, app| window.focused(app).is_some()));
             assert_eq!(
                 outer_ring_quads(cx),
@@ -629,7 +629,7 @@ mod selection_family_tests {
             second: s,
         });
         cx.update(|_, app| super::install_focus_keybindings(app));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         (first, second, cx)
     }
 
@@ -646,18 +646,18 @@ mod selection_family_tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     fn focus_first(cx: &mut VisualTestContext) {
         cx.update(|window, app| window.focus_next(app));
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     fn outer_ring_quads(cx: &mut VisualTestContext) -> usize {
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.update(|window, app| {
             let outer = app.theme().colors.stroke_focus_outer;
             let mut rings: Vec<String> = window
@@ -777,7 +777,7 @@ mod selection_family_tests {
             after: a,
         });
         cx.update(|_, app| super::install_focus_keybindings(app));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         (log, after, cx)
     }
 
@@ -811,7 +811,7 @@ mod selection_family_tests {
         press(cx, "down");
         assert_eq!(outer_ring_quads(cx), 1);
         cx.click_selector("radio-option-0");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         assert_eq!(outer_ring_quads(cx), 0, "mouse focus draws no ring");
     }
 
@@ -823,7 +823,7 @@ mod selection_family_tests {
             press(cx, "tab");
             assert_eq!(outer_ring_quads(cx), 1, "{kind:?}: keyboard focus");
             cx.click_selector(selector);
-            cx.update(|window, app| window.draw(app).clear(app));
+            cx.update(|window, app| window.draw(app));
             assert_eq!(
                 outer_ring_quads(cx),
                 0,
@@ -928,7 +928,7 @@ mod leftover_family_tests {
             second: host.1,
         });
         cx.update(|_, app| super::install_focus_keybindings(app));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         (first, second, cx)
     }
 
@@ -945,18 +945,18 @@ mod leftover_family_tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     fn focus_first(cx: &mut VisualTestContext) {
         cx.update(|window, app| window.focus_next(app));
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     fn outer_ring_quads(cx: &mut VisualTestContext) -> usize {
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.update(|window, app| {
             let outer = app.theme().colors.stroke_focus_outer;
             let mut rings: Vec<String> = window
@@ -997,7 +997,7 @@ mod leftover_family_tests {
             press(cx, "tab");
             assert_eq!(outer_ring_quads(cx), base + 1, "{kind:?}: keyboard focus");
             cx.click_selector("first");
-            cx.update(|window, app| window.draw(app).clear(app));
+            cx.update(|window, app| window.draw(app));
             assert!(cx.update(|window, app| window.focused(app).is_some()));
             assert_eq!(
                 outer_ring_quads(cx),
@@ -1047,7 +1047,7 @@ mod leftover_family_tests {
             PickerHost(picker)
         });
         cx.update(|_, app| super::install_focus_keybindings(app));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         (picked, cx)
     }
 
@@ -1077,7 +1077,7 @@ mod leftover_family_tests {
         press(cx, "left");
         assert_eq!(outer_ring_quads(cx), 1);
         cx.click_selector("color-swatch-0");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         assert_eq!(outer_ring_quads(cx), 0, "mouse focus draws no ring");
     }
 }
@@ -1181,8 +1181,8 @@ mod single_move_tests {
     }
 
     fn settle(cx: &mut VisualTestContext) {
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     #[gpui::test]

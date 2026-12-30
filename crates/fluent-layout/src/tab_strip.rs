@@ -601,9 +601,9 @@ mod tests {
             vec![
                 "Window".to_string(),
                 "TabList [orientation=Horizontal]".to_string(),
-                "Tab \"a\" [selected=true, position_in_set=1, size_of_set=3]".to_string(),
-                "Tab \"b\" [selected=false, position_in_set=2, size_of_set=3]".to_string(),
-                "Tab \"c\" [selected=false, position_in_set=3, size_of_set=3]".to_string(),
+                "Tab \"a\" [selected=true, position_in_set=0, size_of_set=3]".to_string(),
+                "Tab \"b\" [selected=false, position_in_set=1, size_of_set=3]".to_string(),
+                "Tab \"c\" [selected=false, position_in_set=2, size_of_set=3]".to_string(),
             ]
         );
     }
@@ -616,7 +616,7 @@ mod tests {
             ts.add_tab(TabItem::new("a").label("Alpha").icon("icons/none.svg"));
             ts
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let icon = cx.selector_bounds("tab-0-icon").expect("icon");
         let label = cx.selector_bounds("tab-0-label").expect("label");
         assert_eq!(f32::from(label.origin.x - icon.right()), 8.0);

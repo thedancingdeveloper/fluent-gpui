@@ -282,8 +282,8 @@ mod tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     /// gpui turns an Enter or Space key release into a click on the focused
@@ -294,10 +294,10 @@ mod tests {
         let host_log = log.clone();
         let (_, cx) = open_fluent_test_window(cx, move |_, _| Host { log: host_log });
         cx.update(|_, app| crate::install_focus_keybindings(app));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.update(|window, app| window.focus_next(app));
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
         press(cx, "enter");
         assert_eq!(log.borrow().len(), 1, "enter selected {:?}", log.borrow());
         press(cx, "space");

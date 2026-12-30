@@ -2,23 +2,33 @@
 name = "gpui"
 version = "0.3.0"
 edition = "2024"
-description = "Zed's GPU-accelerated UI framework"
+description = "A GPU-accelerated UI framework for Rust"
 repository = "https://github.com/zed-industries/gpui"
 publish = false
 license = "Apache-2.0"
 homepage = "https://gpui.rs"
 readme = "README.md"
-keywords = ["desktop", "gui", "immediate"]
+keywords = ["gui", "ui", "desktop", "gpu", "cross-platform"]
 categories = ["gui"]
 # The examples load this at runtime; it is most of the packaged size.
 exclude = ["examples/image/black-cat-typing.gif"]
+# Links no native library. `links` lets `build.rs` pass this crate's source
+# directory to `gpui_renderer_metal`'s build script as `DEP_GPUI_ROOT`.
+links = "gpui"
 
 
 [features]
-default = ["font-kit", "wayland", "x11", "windows-manifest"]
+default = ["font-kit", "wayland", "x11", "image"]
+image = [
+    "dep:image", "image/bmp", "image/dds", "image/exr", "image/ff",
+    "image/gif", "image/hdr", "image/ico", "image/jpeg", "image/png",
+    "image/pnm", "image/qoi", "image/rayon", "image/tga", "image/tiff",
+    "image/webp", "resvg/raster-images",
+]
 test-support = [
     "headless-renderer",
     "bench_metrics?/test-support",
+    "gpui_scheduler/test-support",
     "http_client/test-support",
     "wayland",
     "x11",
@@ -26,7 +36,6 @@ test-support = [
     "dep:env_logger",
     "dep:futures-concurrency",
     "dep:postage",
-    "dep:web-time",
 ]
 bench-support = ["headless-renderer", "profiler", "dep:criterion", "dep:bench_metrics"]
 # Preserve the published feature name while consumers migrate to `bench-support`.
@@ -41,7 +50,6 @@ headless-renderer = []
 font-kit = []
 wayland = []
 x11 = []
-windows-manifest = ["dep:embed-resource"]
 profiler = ["dep:hdrhistogram"]
 stacker = ["dep:stacksafe"]
 hot-reload = [
@@ -58,7 +66,6 @@ path = "src/gpui.rs"
 [dependencies]
 accesskit = { features = ["enumn"], version = "0.25.2" }
 anyhow = { version = "1.0.86" }
-async-task = { version = "4.8.0" }
 backtrace = { version = "0.3" }
 bitflags = { version = "2.6.0" }
 
@@ -71,17 +78,17 @@ futures = { version = "0.3.34" }
 futures-concurrency = { version = "7.7.1", optional = true }
 gpui_macros = { path = "../gpui_macros", package = "gpui-macros" }
 gpui_shared_string = { path = "../gpui_shared_string" }
+hashlink = { version = "0.12.2" }
 http_client = { path = "../http_client", package = "gpui_http_client" }
-icu_properties = { default-features = false, features = ["compiled_data"], version = "2.4.0" }
 icu_segmenter = { default-features = false, features = ["compiled_data"], version = "2.3.0" }
-image = { default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"], version = "0.25.1" }
+image = { default-features = false, version = "0.25.10", optional = true }
 inventory = { version = "0.3.19" }
 itertools = { version = "0.14.0" }
 jiff = { version = "1" }
 log = { default-features = false, features = ["std"], version = "0.4" }
 num_cpus = "1.13"
 parking = "2.0.0"
-parking_lot = { version = "0.12.1" }
+parking_lot = { version = "0.13.0" }
 postage = { default-features = false, version = "0.5", features = ["blocking"], optional = true }
 proptest = { features = ["attr-macro"], version = "1.12.0", optional = true }
 profiling = { version = "1" }
@@ -89,13 +96,13 @@ rand = { default-features = false, features = ["std", "std_rng", "os_rng", "smal
 raw-window-handle = { version = "0.6" }
 refineable = { path = "../refineable", package = "gpui_refineable" }
 gpui_scheduler = { path = "../gpui_scheduler" }
-resvg = { default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"], version = "0.49" }
-usvg = { default-features = false, features = ["svgz"], version = "0.49" }
-ttf-parser = "0.25"
+resvg = { default-features = false, features = ["text"], version = "0.51" }
+usvg = { default-features = false, features = ["svgz"], version = "0.51" }
 schemars = { default-features = false, features = ["std", "indexmap2", "derive"], version = "1.0" }
 seahash = "4.1"
 serde = { features = ["rc", "derive"], version = "1.0" }
 serde_json = { features = ["preserve_order", "raw_value"], version = "1.0.144" }
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
 slotmap = { version = "1.0.6" }
 smallvec = { features = ["union", "const_new"], version = "1.6" }
 stacksafe = { version = "1.0", optional = true }
@@ -113,7 +120,6 @@ spin = { default-features = false, features = ["mutex", "spin_mutex", "lock_api"
 tiny-skia-path = "0.12"
 url = { version = "2.2" }
 uuid = { features = ["serde", "v4"], version = "1.1" }
-web-time = { version = "1.1.0", optional = true }
 heapless = { version = "0.9.2" }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
@@ -123,6 +129,7 @@ async-channel = { default-features = false, version = "2.5" }
 async-channel = { default-features = false, version = "2.5", features = ["std"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+blocking = { version = "1.6.2" }
 pollster = { version = "1.0.3" }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", target_os = "ios"))'.dependencies]
@@ -160,15 +167,16 @@ backtrace = { version = "0.3" }
 env_logger = { version = "0.11" }
 futures-concurrency = { version = "7.7.1" }
 postage = { default-features = false, version = "0.5", features = ["blocking"] }
-web-time = { version = "1.1.0" }
 gpui_platform = { path = "../gpui_platform", default-features = false, features = ["font-kit", "wayland", "x11"] }
 gpui_util = { path = "../gpui_util" }
 lyon_extra = "1.1.0"
 rand = { default-features = true, features = ["std", "std_rng", "os_rng"], version = "0.9" }
+static_assertions = "1.1"
 gpui_scheduler = { path = "../gpui_scheduler", features = ["test-support"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 http_client = { path = "../http_client", package = "gpui_http_client", features = ["test-support"] }
+libtest-mimic = "0.8.2"
 proptest = { features = ["attr-macro"], version = "1.12.0" }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
@@ -178,15 +186,17 @@ objc2 = { version = "0.6" }
 wasm-bindgen = { version = "0.2.120" }
 web-sys = { version = "0.3" }
 
-[build-dependencies]
-embed-resource = { version = "3.0", optional = true }
-
 [package.metadata.cargo-shear]
 ignored = [
     "getrandom",
     "objc2",
     "objc2-metal",
 ]
+
+[[test]]
+name = "test_platform"
+path = "tests/test_platform/main.rs"
+harness = false
 
 [[example]]
 name = "native_view"

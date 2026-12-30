@@ -1185,7 +1185,7 @@ mod tests {
         cx.type_keys("down"); // a key press switches to keyboard modality
         assert_eq!(outer_ring_quads(cx), 1, "keyboard focus draws the ring");
         cx.click_selector("data-table");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         assert_eq!(outer_ring_quads(cx), 0, "mouse focus draws no ring");
     }
 
@@ -1385,7 +1385,7 @@ mod tests {
         // Refresh: reorder and replace the data, keeping row keys; "a" moves to the top.
         m.borrow_mut().rows = vec![("a", "101"), ("z", "1"), ("b", "21")];
         host.update(cx, |_, cx| cx.notify());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(m.borrow().selection, vec![SharedString::from("a")]);
         // Clicking the key's new position selects the same key.
         let p = row_point(cx, 0);
@@ -1449,7 +1449,7 @@ mod tests {
             });
             host.update(cx, |_, cx| cx.notify());
         }
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let b = cx.selector_bounds("data-row-0").expect("row painted");
         f32::from(b.size.height)
     }
@@ -1485,7 +1485,7 @@ mod tests {
     fn empty_message_does_not_hide_populated_rows(cx: &mut TestAppContext) {
         let rows = vec![DataRow::new("r0", ["Alpha"]), DataRow::new("r1", ["Beta"])];
         let (_, vcx) = open_fluent_test_window(cx, |_, _| EmptyMessageHost(rows));
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let snap = vcx.accessibility_snapshot();
         assert!(
             snap.iter().any(|l| l.contains("Cell \"Alpha\"")),
@@ -1498,7 +1498,7 @@ mod tests {
     #[gpui::test]
     fn empty_message_is_shown_for_a_ready_table_without_rows(cx: &mut TestAppContext) {
         let (_, vcx) = open_fluent_test_window(cx, |_, _| EmptyMessageHost(Vec::new()));
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let snap = vcx.accessibility_snapshot();
         assert!(
             snap.iter().any(|l| l.contains("Empty: No torrents yet.")),
@@ -1536,7 +1536,7 @@ mod tests {
             }
         }
         let (_, vcx) = open_fluent_test_window(cx, |_, _| UnboundedHost);
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let fixed_bounds = vcx
             .selector_bounds("fixed-parent-table")
             .expect("fixed table painted");
@@ -1603,7 +1603,7 @@ mod tests {
                 resized,
             }
         });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         assert!(
             vcx.selector_bounds("custom-progress-cell").is_some(),
             "custom cell element should paint"
@@ -1639,7 +1639,7 @@ mod tests {
             }
         }
         let (host, vcx) = open_fluent_test_window(cx, |_, _| OverflowTableHost { selected: None });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let bounds = vcx
             .selector_bounds("overflow-table")
             .expect("overflow table painted");
@@ -1651,7 +1651,7 @@ mod tests {
             h.selected = Some("r24".to_string());
             cx.notify();
         });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let snap = vcx.accessibility_snapshot();
         assert!(
             snap.iter().any(|l| l.contains("Cell \"Row 24\"")),
@@ -1674,7 +1674,7 @@ mod tests {
             }
         }
         let (_, vcx) = open_fluent_test_window(cx, |_, _| FillHost);
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let bounds = vcx
             .selector_bounds("fill-table")
             .expect("fill table painted");
@@ -1703,7 +1703,7 @@ mod tests {
             }
         }
         let (_, vcx) = open_fluent_test_window(cx, |_, _| WideHost);
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let head0 = vcx.selector_bounds("data-header-0").expect("header 0");
         let head1 = vcx.selector_bounds("data-header-1").expect("header 1");
         let body0 = vcx.selector_bounds("data-cell-0-0").expect("body 0,0");
@@ -1767,7 +1767,7 @@ mod tests {
             striped: true,
             header_clicks: log,
         });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         (vcx, clicks)
     }
 

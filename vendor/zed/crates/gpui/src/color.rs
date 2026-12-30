@@ -1,4 +1,5 @@
 use anyhow::{Context as _, bail};
+use gpui_util::canonical_float_bits;
 use schemars::{JsonSchema, json_schema};
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
@@ -25,11 +26,16 @@ pub fn rgba(hex: u32) -> Rgba {
 /// Swap from RGBA with premultiplied alpha to BGRA
 pub fn swap_rgba_pa_to_bgra(color: &mut [u8]) {
     color.swap(0, 2);
-    if color[3] > 0 {
+    unpremultiply(color);
+}
+
+pub(crate) fn unpremultiply(color: &mut [u8]) {
+    if color[3] > 0 && color[3] < 255 {
         let a = color[3] as f32 / 255.;
-        color[0] = (color[0] as f32 / a) as u8;
-        color[1] = (color[1] as f32 / a) as u8;
-        color[2] = (color[2] as f32 / a) as u8;
+        // Not `round()`, since SSE2 has no rounding instruction.
+        color[0] = (color[0] as f32 / a + 0.5) as u8;
+        color[1] = (color[1] as f32 / a + 0.5) as u8;
+        color[2] = (color[2] as f32 / a + 0.5) as u8;
     }
 }
 
@@ -135,11 +141,8 @@ impl Rgba {
 
 impl From<Rgba> for u32 {
     fn from(rgba: Rgba) -> Self {
-        let r = (rgba.r * 255.0) as u32;
-        let g = (rgba.g * 255.0) as u32;
-        let b = (rgba.b * 255.0) as u32;
-        let a = (rgba.a * 255.0) as u32;
-        (r << 24) | (g << 16) | (b << 8) | a
+        let Rgba { r, g, b, a } = rgba;
+        u32::from_be_bytes([r, g, b, a].map(|channel| (channel * 255.0).round() as u8))
     }
 }
 
@@ -772,7 +775,7 @@ impl Display for ColorSpace {
 }
 
 /// A background color, which can be either a solid color or a linear gradient.
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[repr(C)]
 pub struct Background {
     pub(crate) tag: BackgroundTag,
@@ -804,6 +807,26 @@ impl std::fmt::Debug for Background {
                 self.solid, self.gradient_angle_or_pattern_height
             ),
         }
+    }
+}
+
+impl PartialEq for Background {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            tag,
+            color_space,
+            solid,
+            gradient_angle_or_pattern_height,
+            colors,
+            pad,
+        } = self;
+        *tag == other.tag
+            && *color_space == other.color_space
+            && *solid == other.solid
+            && canonical_float_bits(*gradient_angle_or_pattern_height)
+                == canonical_float_bits(other.gradient_angle_or_pattern_height)
+            && *colors == other.colors
+            && *pad == other.pad
     }
 }
 
@@ -853,11 +876,16 @@ pub fn solid_background(color: impl Into<Hsla>) -> Background {
     }
 }
 
-/// Creates a LinearGradient background color.
+/// Creates a two-stop linear gradient background.
 ///
-/// The gradient line's angle of direction. A value of `0.` is equivalent to top; increasing values rotate clockwise from there.
+/// The `angle` is in degrees, measured clockwise from up (`0.` points up,
+/// `90.` points right). The angle does not change with the box's aspect ratio.
+/// Stop positions `0.` and `1.` are the ends of the gradient line, which spans
+/// the projection of the box onto that line.
 ///
-/// The `angle` is in degrees value in the range 0.0 to 360.0.
+/// Colors interpolate between the stops and extend unchanged outside them.
+/// If `to` is at or before `from`, the color switches from `from` to `to` at
+/// `from`'s position.
 ///
 /// <https://developer.mozilla.org/en-US/docs/Web/CSS/gradient/linear-gradient>
 pub fn linear_gradient(
@@ -876,13 +904,21 @@ pub fn linear_gradient(
 /// A color stop in a linear gradient.
 ///
 /// <https://developer.mozilla.org/en-US/docs/Web/CSS/gradient/linear-gradient#linear-color-stop>
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema)]
 #[repr(C)]
 pub struct LinearColorStop {
     /// The color of the color stop.
     pub color: Hsla,
     /// The percentage of the gradient, in the range 0.0 to 1.0.
     pub percentage: f32,
+}
+
+impl PartialEq for LinearColorStop {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { color, percentage } = self;
+        *color == other.color
+            && canonical_float_bits(*percentage) == canonical_float_bits(other.percentage)
+    }
 }
 
 /// Creates a new linear color stop.
@@ -1011,6 +1047,33 @@ mod tests {
         let actual: Rgba = serde_json::from_value(json!("#DeAdbEeF")).unwrap();
 
         assert_eq!(actual, rgba(0xdeadbeef))
+    }
+
+    #[test]
+    fn test_hex_round_trips_through_hsla() {
+        for hex in [0x3b82f6ff, 0x000001ff, 0xf5f5f5ff, 0x12345678] {
+            assert_eq!(u32::from(Rgba::from(Hsla::from(rgba(hex)))), hex);
+        }
+    }
+
+    #[test]
+    fn test_hex_saturates_out_of_range_channels() {
+        let color = Rgba {
+            r: 1.5,
+            g: -0.5,
+            b: 0.0,
+            a: 1.0,
+        };
+        assert_eq!(u32::from(color), 0xff0000ff);
+    }
+
+    #[test]
+    fn test_unpremultiply_keeps_white() {
+        for alpha in 1..=u8::MAX {
+            let mut pixel = [alpha; 4];
+            unpremultiply(&mut pixel);
+            assert_eq!(pixel, [u8::MAX, u8::MAX, u8::MAX, alpha]);
+        }
     }
 
     #[test]

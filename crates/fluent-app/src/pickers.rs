@@ -59,7 +59,7 @@ impl ExtensionFilter {
 /// Opens the native picker for one file.
 ///
 /// On GPUI's test platform, answer the pending prompt with
-/// `TestAppContext::simulate_path_prompt_response`. Cancellation returns `None`.
+/// `TestPlatform::simulate_path_prompt_response`. Cancellation returns `None`.
 pub async fn open_file(cx: &AsyncApp, filters: &[ExtensionFilter]) -> Result<Option<PathBuf>> {
     Ok(open_paths(cx, false, filters).await?.and_then(|mut paths| {
         if paths.is_empty() {
@@ -85,6 +85,7 @@ pub async fn open_files(
 pub async fn pick_folder(cx: &AsyncApp) -> Result<Option<PathBuf>> {
     let receiver = cx.update(|cx| {
         cx.prompt_for_paths(PathPromptOptions {
+            starting_directory: None,
             files: false,
             directories: true,
             multiple: false,
@@ -119,6 +120,7 @@ async fn open_paths(
 ) -> Result<Option<Vec<PathBuf>>> {
     let receiver = cx.update(|cx| {
         cx.prompt_for_paths(PathPromptOptions {
+            starting_directory: None,
             files: true,
             directories: false,
             multiple,
@@ -293,9 +295,9 @@ mod tests {
                 open_files(cx, &[ExtensionFilter::new("Torrents", ["torrent"])]).await
             })
         });
-        cx.run_until_parked();
-        assert!(cx.did_prompt_for_paths());
-        cx.simulate_path_prompt_response(|options| {
+        cx.run_until_parked_with_frame();
+        assert!(cx.platform().did_prompt_for_paths());
+        cx.platform().simulate_path_prompt_response(|options| {
             assert!(options.files);
             assert!(!options.directories);
             assert!(options.multiple);
@@ -308,8 +310,8 @@ mod tests {
     #[gpui::test]
     async fn cancelled_folder_picker_returns_none(cx: &mut TestAppContext) {
         let task = cx.update(|cx| cx.spawn(async move |cx| pick_folder(cx).await));
-        cx.run_until_parked();
-        cx.simulate_path_prompt_response(|options| {
+        cx.run_until_parked_with_frame();
+        cx.platform().simulate_path_prompt_response(|options| {
             assert!(!options.files);
             assert!(options.directories);
             assert!(!options.multiple);
@@ -322,8 +324,8 @@ mod tests {
     #[gpui::test]
     async fn cancelled_file_picker_returns_none(cx: &mut TestAppContext) {
         let task = cx.update(|cx| cx.spawn(async move |cx| open_file(cx, &[]).await));
-        cx.run_until_parked();
-        cx.simulate_path_prompt_response(|options| {
+        cx.run_until_parked_with_frame();
+        cx.platform().simulate_path_prompt_response(|options| {
             assert!(options.files);
             assert!(!options.directories);
             assert!(!options.multiple);
@@ -348,9 +350,9 @@ mod tests {
                 .await
             })
         });
-        cx.run_until_parked();
-        assert!(cx.did_prompt_for_new_path());
-        cx.simulate_new_path_selection(|path| {
+        cx.run_until_parked_with_frame();
+        assert!(cx.platform().did_prompt_for_new_path());
+        cx.platform().simulate_new_path_selection(|path| {
             assert_eq!(path, Path::new("/tmp"));
             None
         });
@@ -367,8 +369,9 @@ mod tests {
                 .await
             })
         });
-        cx.run_until_parked();
-        cx.simulate_new_path_selection(|_| Some(PathBuf::from("report")));
+        cx.run_until_parked_with_frame();
+        cx.platform()
+            .simulate_new_path_selection(|_| Some(PathBuf::from("report")));
         assert_eq!(selected.await.unwrap(), Some(PathBuf::from("report.txt")));
     }
 }

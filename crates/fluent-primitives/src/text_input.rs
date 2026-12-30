@@ -264,10 +264,14 @@ impl TextInput {
     }
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
+        Self::byte_offset(&self.value, offset)
+    }
+
+    fn byte_offset(text: &str, offset: usize) -> usize {
         let mut utf8_offset = 0;
         let mut utf16_count = 0;
 
-        for ch in self.value.chars() {
+        for ch in text.chars() {
             if utf16_count >= offset {
                 break;
             }
@@ -336,18 +340,27 @@ impl TextInput {
                     self.select_to(self.value.len(), cx);
                 }
                 "c" if !self.selected_range.is_empty() => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(
-                        self.value[self.selected_range.clone()].to_string(),
-                    ));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        ClipboardItem::new_string(
+                            self.value[self.selected_range.clone()].to_string(),
+                        ),
+                    );
                 }
                 "x" if !self.selected_range.is_empty() => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(
-                        self.value[self.selected_range.clone()].to_string(),
-                    ));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        ClipboardItem::new_string(
+                            self.value[self.selected_range.clone()].to_string(),
+                        ),
+                    );
                     self.replace_selected_text("", cx);
                 }
                 "v" => {
-                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    if let Some(text) = cx
+                        .read_clipboard(gpui::ClipboardKind::Standard)
+                        .and_then(|item| item.text())
+                    {
                         self.replace_selected_text(&text.replace('\n', " "), cx);
                     }
                 }
@@ -550,11 +563,12 @@ impl EntityInputHandler for TextInput {
         self.value = self.value[0..range.start].to_owned() + new_text + &self.value[range.end..];
         self.marked_range =
             (!new_text.is_empty()).then_some(range.start..range.start + new_text.len());
+        // The IME reports UTF-16 offsets within the preedit, not the whole field.
+        let offset = |units| range.start + Self::byte_offset(new_text, units);
         self.selected_range = new_selected_range_utf16
-            .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .map(|new_range| new_range.start + range.start..new_range.end + range.start)
+            .map(|selection| offset(selection.start)..offset(selection.end))
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
+        self.selection_reversed = false;
         self.emit_change(cx);
         cx.notify();
     }
@@ -963,13 +977,19 @@ mod tests {
 
         cx.type_keys("ctrl-a ctrl-c");
         assert_eq!(
-            cx.read_from_clipboard().and_then(|item| item.text()),
+            cx.update(|_, app| app.read_clipboard(gpui::ClipboardKind::Standard))
+                .and_then(|item| item.text()),
             Some("bc!".to_owned())
         );
         cx.type_keys("ctrl-x");
         assert_eq!(input.read_with(cx, |input, _| input.text().to_owned()), "");
 
-        cx.write_to_clipboard(ClipboardItem::new_string("pasted text".to_owned()));
+        cx.update(|_, app| {
+            app.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("pasted text".to_owned()),
+            )
+        });
         cx.type_keys("ctrl-v");
         assert_eq!(
             input.read_with(cx, |input, _| input.text().to_owned()),
@@ -1062,6 +1082,29 @@ mod tests {
         assert_eq!(input.read_with(cx, |i, _| i.text().to_owned()), "é");
         cx.type_keys("ctrl-a left");
         assert_eq!(input.read_with(cx, |i, _| i.selected_range.clone()), 0..0);
+    }
+
+    #[gpui::test]
+    fn ime_selection_is_relative_to_preedit_and_commit_replaces_it(cx: &mut TestAppContext) {
+        let (input, cx) = open_fluent_test_window(cx, |_, _| TextInput::new().value("😀x!"));
+        cx.update(|window, app| {
+            input.update(app, |field, cx| {
+                field.selection_reversed = true;
+                field.replace_and_mark_text_in_range(Some(2..3), "かな", Some(1..1), window, cx);
+                assert_eq!(field.text(), "😀かな!");
+                assert_eq!(field.marked_text_range(window, cx), Some(2..4));
+                assert_eq!(field.selected_range, 7..7);
+                assert!(!field.selection_reversed);
+
+                field.replace_and_mark_text_in_range(None, "語😀", Some(1..99), window, cx);
+                assert_eq!(field.text(), "😀語😀!");
+                assert_eq!(&field.text()[field.selected_range.clone()], "😀");
+                field.replace_text_in_range(None, "語", window, cx);
+                assert_eq!(field.text(), "😀語!");
+                assert_eq!(field.selected_range, 7..7);
+                assert_eq!(field.marked_text_range(window, cx), None);
+            });
+        });
     }
 
     #[gpui::test]

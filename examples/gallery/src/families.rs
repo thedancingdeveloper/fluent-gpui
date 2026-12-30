@@ -131,8 +131,9 @@ impl Render for VideoPage {
         div()
             .flex()
             .flex_col()
+            .size_full()
             .gap_2()
-            .child(Label::new("VideoSurface — synthetic moving test pattern"))
+            .child(Label::new("VideoSurface — synthetic gradient"))
             .child(self.surface.clone())
     }
 }
@@ -144,6 +145,7 @@ impl Render for TerminalPage {
         div()
             .flex()
             .flex_col()
+            .size_full()
             .gap_2()
             .child(Label::new("TerminalView — scripted terminal text"))
             .child(self.terminal.clone())
@@ -830,4 +832,26 @@ pub fn gallery_nav(host: Entity<FamilyHost>, cx: &mut Context<SettingsNav>) -> S
             host.update(cx, |h, cx| h.set_active(family, cx));
         }
     })
+}
+
+#[test]
+fn media_page_paints_video_and_terminal_content() {
+    use fluent_core::gpui::TestAppContext;
+    let mut app = TestAppContext::single();
+    let (host, cx) = fluent_test_utils::open_fluent_test_window(&mut app, |_, cx| {
+        FamilyHost::new(DemoViews::build(cx))
+    });
+    host.update(cx, |host, cx| host.set_active(Family::Media, cx));
+    cx.run_until_parked_with_frame();
+    host.read_with(cx, |host, app| {
+        let media = &host.demos.media;
+        let video = media[0].clone().downcast::<VideoPage>().ok().unwrap();
+        let layout = video.read(app).surface.read(app).layout().unwrap();
+        assert!(layout.content.size.width > px(0.) && layout.content.size.height > px(0.));
+        let page = media[1].clone().downcast::<TerminalPage>().ok().unwrap();
+        let terminal = page.read(app).terminal.read(app);
+        assert!(terminal
+            .accessible_text(app)
+            .contains("Fluent terminal demo"));
+    });
 }

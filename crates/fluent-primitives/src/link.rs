@@ -180,15 +180,15 @@ mod tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     #[gpui::test]
     fn click_and_enter_activate_when_enabled(cx: &mut TestAppContext) {
         let (clicks, cx) = open(cx, false);
         cx.click_selector("link");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         press(cx, "enter");
         assert_eq!(clicks.get(), 2);
     }
@@ -231,6 +231,9 @@ mod tests {
             }))
         });
         cx.click_selector("website");
-        assert_eq!(cx.opened_url().as_deref(), Some("https://example.com"));
+        assert_eq!(
+            cx.platform().opened_url().as_deref(),
+            Some("https://example.com")
+        );
     }
 }

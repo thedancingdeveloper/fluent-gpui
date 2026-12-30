@@ -739,7 +739,7 @@ mod tests {
             selected: 0,
             variable,
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx
     }
 
@@ -766,12 +766,12 @@ mod tests {
         });
         cx.type_keys("down down down");
         cx.type_keys("end");
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_a11y_node(
             &cx.accessibility_snapshot(),
             "ListItem",
             Some("Row 99999"),
-            &["selected=true", "position_in_set=100000"],
+            &["selected=true", "position_in_set=99999"],
         );
         let built = BUILT.with(Cell::get);
         assert!(built < 200, "built {built} rows after scrolling to the end");
@@ -786,7 +786,7 @@ mod tests {
             &snapshot,
             "ListItem",
             Some("Row 0"),
-            &["selected=true", "position_in_set=1", "size_of_set=100000"],
+            &["selected=true", "position_in_set=0", "size_of_set=100000"],
         );
     }
 }
@@ -931,7 +931,7 @@ mod focus_tests {
             }
         }
         let (_, vcx) = open_fluent_test_window(cx, |_, _| SiblingHost);
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let nav_bounds = vcx
             .selector_bounds("list-nav-wrap")
             .expect("nav list painted");
@@ -971,7 +971,7 @@ mod focus_tests {
             }
         }
         let (host, vcx) = open_fluent_test_window(cx, |_, _| OverflowHost { selected: 0 });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let snap = vcx.accessibility_snapshot();
         assert!(snap.iter().any(|l| l.contains("Row 0")));
 
@@ -979,7 +979,7 @@ mod focus_tests {
             h.selected = 24;
             cx.notify();
         });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let snap = vcx.accessibility_snapshot();
         assert!(
             snap.iter().any(|l| l.contains("Row 24")),

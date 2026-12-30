@@ -277,7 +277,7 @@ mod tests {
     }
 
     fn fill_width(cx: &mut gpui::VisualTestContext) -> f32 {
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         f32::from(
             cx.selector_bounds("progress-fill")
                 .expect("fill painted")
@@ -296,18 +296,16 @@ mod tests {
             h.0 = 0.75;
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let early = fill_width(cx);
         assert!(early < 150.0, "change starts a tween, got {early}");
 
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(60));
+        cx.advance_clock(std::time::Duration::from_millis(60));
         let mid = fill_width(cx);
         assert!(mid > early && mid < 150.0, "mid-tween width {mid}");
 
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(200));
-        cx.run_until_parked();
+        cx.advance_clock(std::time::Duration::from_millis(200));
+        cx.run_until_parked_with_frame();
         assert_eq!(fill_width(cx), 150.0, "ends at the new value");
     }
 
@@ -321,7 +319,7 @@ mod tests {
             h.0 = 0.75;
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(
             fill_width(cx),
             150.0,

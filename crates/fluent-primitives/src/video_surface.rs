@@ -712,8 +712,8 @@ mod tests {
     }
 
     fn draw(vcx: &mut VisualTestContext) {
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
-        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx));
+        vcx.run_until_parked_with_frame();
     }
 
     fn submit(surface: &Entity<VideoSurface>, vcx: &mut VisualTestContext, w: u32, h: u32) {

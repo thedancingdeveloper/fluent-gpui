@@ -297,7 +297,10 @@ impl TerminalView {
     /// copied text; `None` when nothing is selected.
     pub fn copy_selection(&mut self, cx: &mut Context<Self>) -> Option<String> {
         let text = self.selected_text(cx)?;
-        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string(text.clone()),
+        );
         cx.emit(TerminalViewEvent::Copied(text.clone()));
         Some(text)
     }
@@ -394,6 +397,7 @@ impl TerminalView {
             InputCaptureEvent::Wheel { delta, .. } => {
                 let lines = match delta {
                     ScrollDelta::Lines(lines) => lines.y * WHEEL_LINES,
+                    ScrollDelta::Pages(pages) => pages.y * self.grid.read(cx).rows() as f32,
                     ScrollDelta::Pixels(pixels) => match self.cell_metrics() {
                         Some(metrics) if metrics.line_height > px(0.0) => {
                             pixels.y / metrics.line_height
@@ -788,8 +792,8 @@ mod tests {
         });
         let view = host.read_with(vcx, |host, _| host.view.clone());
         let grid = view.read_with(vcx, |view, _| view.grid.clone());
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
-        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx));
+        vcx.run_until_parked_with_frame();
         (view, grid, log, vcx)
     }
 
@@ -893,7 +897,7 @@ mod tests {
             cx.notify();
         });
         vcx.simulate_click(point(px(5.0), px(5.0)), Modifiers::default());
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         assert!(log.borrow().contains(&TerminalViewEvent::GrabChanged(true)));
 
         let line = grid.read_with(vcx, |g, _| g.line_id_of_screen_row(0));
@@ -910,7 +914,10 @@ mod tests {
         assert!(log
             .borrow()
             .contains(&TerminalViewEvent::Copied("hello".into())));
-        let clip = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        let clip = vcx.update(|_, cx| {
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|c| c.text())
+        });
         assert_eq!(clip.as_deref(), Some("hello"));
         assert!(
             !keys(&log).iter().any(|(k, _)| k == "c"),
@@ -918,7 +925,7 @@ mod tests {
         );
 
         vcx.simulate_keystrokes("a");
-        assert_eq!(keys(&log).last(), Some(&("a".to_string(), true)));
+        assert!(keys(&log).ends_with(&[("a".to_owned(), true), ("a".to_owned(), false)]));
         assert_eq!(view.read_with(vcx, |v, _| v.selection()), None);
     }
 
@@ -949,6 +956,25 @@ mod tests {
         );
         let text = view.read_with(vcx, |v, cx| v.selected_text(cx));
         assert_eq!(text.as_deref(), Some("select"));
+    }
+
+    #[gpui::test]
+    fn page_scroll_uses_visible_rows_in_both_directions(cx: &mut TestAppContext) {
+        let (view, grid, _log, vcx) = setup(cx);
+        grid.update(vcx, |grid, cx| {
+            grid.scroll_up(grid.rows() * 2);
+            cx.notify();
+        });
+        vcx.simulate_click(point(px(1.0), px(1.0)), Modifiers::default());
+        let rows = grid.read_with(vcx, |grid, _| grid.rows());
+        for (pages, offset) in [(1.0, rows), (-1.0, 0)] {
+            vcx.simulate_event(gpui::ScrollEvent {
+                position: point(px(10.0), px(10.0)),
+                delta: ScrollDelta::Pages(point(0.0, pages)),
+                ..Default::default()
+            });
+            assert_eq!(view.read_with(vcx, |v, _| v.scroll_offset()), offset);
+        }
     }
 
     #[gpui::test]

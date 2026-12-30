@@ -397,12 +397,12 @@ mod tests {
         let log = Rc::new(RefCell::new(vec![]));
         let (nav, cx) = open_fluent_test_window(cx, |_, cx| nav(cx, log.clone()));
         cx.update(|_, app| fluent_primitives::install_focus_keybindings(app));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         // Section header, item A, item B are the Tab stops.
         for _ in 0..3 {
             cx.update(|window, app| window.focus_next(app));
-            cx.run_until_parked();
-            cx.update(|window, app| window.draw(app).clear(app));
+            cx.run_until_parked_with_frame();
+            cx.update(|window, app| window.draw(app));
         }
         // A press is a key-down and a key-up; it selects exactly once.
         press(cx, "enter");
@@ -415,19 +415,19 @@ mod tests {
     /// the window ends in keyboard input modality.
     fn tab_to(cx: &mut gpui::VisualTestContext, stops: usize) {
         cx.update(|_, app| fluent_primitives::install_focus_keybindings(app));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.update(|window, app| window.focus_next(app));
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
         for _ in 1..stops {
             cx.type_keys("tab");
-            cx.update(|window, app| window.draw(app).clear(app));
+            cx.update(|window, app| window.draw(app));
         }
     }
 
     /// Number of distinct painted rings in the Fluent 2 outer focus-ring colour.
     fn outer_ring_quads(cx: &mut gpui::VisualTestContext) -> usize {
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.update(|window, app| {
             let outer = app.theme().colors.stroke_focus_outer;
             // Identical quads from repeated draws count once.
@@ -507,7 +507,7 @@ mod tests {
         let log = Rc::new(RefCell::new(vec![]));
         let (_nav, cx) = open_fluent_test_window(cx, |_, cx| nav(cx, log.clone()));
         cx.click_selector("nav-item-0-1");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         // The click did focus the row; only the ring is withheld.
         assert!(cx.update(|window, app| window.focused(app).is_some()));
         assert_eq!(outer_ring_quads(cx), 0, "mouse focus must not draw a ring");
@@ -537,7 +537,7 @@ mod tests {
             });
             nav_entity.update(cx, |_, cx| cx.notify());
         }
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let section = cx
             .selector_bounds("nav-section-0")
             .expect("section painted");

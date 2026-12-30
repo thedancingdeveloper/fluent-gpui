@@ -250,8 +250,8 @@ mod tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     #[gpui::test]
@@ -259,7 +259,7 @@ mod tests {
         let (host, cx) = open(cx, false);
         cx.click_selector("toggle-button");
         assert!(host.read_with(cx, |host, _| host.selected));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         press(cx, "enter");
         assert!(!host.read_with(cx, |host, _| host.selected));
         press(cx, "space");
@@ -335,7 +335,7 @@ mod tests {
     #[gpui::test]
     fn height_and_icon_size_follow_tokens_and_match_button(cx: &mut TestAppContext) {
         let (_, vcx) = open_fluent_test_window(cx, |_, _| Probe);
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         let t = vcx.update(|_, app| app.theme().components);
         let heights = [
             t.button_small_height,
@@ -387,7 +387,7 @@ mod tests {
     #[gpui::test]
     fn padding_and_gap_match_button_tokens(cx: &mut TestAppContext) {
         let (_, vcx) = open_fluent_test_window(cx, |_, _| ShrinkProbe);
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         let t = vcx.update(|_, app| app.theme().components);
         let expected = [
             (t.button_small_padding_x, t.button_small_gap),

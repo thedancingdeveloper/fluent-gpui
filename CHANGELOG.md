@@ -37,11 +37,17 @@ How to add an entry (whoever lands a change writes its entry, in the same change
 
 ### Changed
 
+- **GPUI.** Updated to [d5a7fa7a2247](https://github.com/zed-industries/gpui/commit/d5a7fa7a22474407dc6ab8350c6c122c9bcb726a) ([upstream changes](https://github.com/zed-industries/gpui/compare/29358526635178823e10facbc4c0d1f713deeb0f...d5a7fa7a22474407dc6ab8350c6c122c9bcb726a)). Terminal views now handle page scrolling. Test helpers deliver explicit display frames, simulated keystrokes include release, and AccessKit snapshots report zero-based positions. SVG fonts resolve through the application text system.
+
 - **Vendoring and toolchain.** Vendored upstream updated to `zed-industries/gpui` @ `293585266351` (v0.3.1); 10 obsolete crates removed, 15 crates in the new closure. Rust toolchain bumped to 1.100.0. Four local patches dropped: `backport-cached-view-subscriptions` (merged upstream), `test-a11y-activation` (superseded by upstream `simulate_accessibility_activation()`), `backdrop-blur` and `element-scale` (zero consumers). `open_window` call sites migrated for async `Task<Result<WindowHandle>>` return; hand-written `IntoElement` impls removed (upstream blanket impl).
 - **Vendoring tooling.** `scripts/vendor-zed.py` now targets the standalone `zed-industries/gpui` repository instead of `zed-industries/zed`. `--gpui` is the new flag name (`--zed` still works). The script handles `package` aliases, `default-features` preservation, and all `workspace.package` fields from the standalone repo. Excluded crate names updated to `gpui_platform_macos`, `gpui_platform_apple`, `gpui_platform_ios`, `gpui_platform_web`. The crate closure drops from 24 to ~15 crates.
 - **Data tables and lists.** Without `max_body_height`, `SelectableList` now sizes to its row content (clamped to any definite parent height), and so does `Tree`, instead of requesting `h_full()` on an auto-height wrapper; `DataTable` does the same unless `DataTable::fill_height(true)` is set. `fill_height` is a `DataTable` option only: use it when a short or empty table should stretch to fill a definite-height or `flex_1` pane.
 
 ### Fixed
+
+- **Application shell.** On Windows, the title strip now reports a native caption so Windows can handle drag-to-snap and double-click maximise or restore. The caption buttons retain their separate hit regions.
+
+- **Text input.** IME caret and selection offsets now follow the text being composed, including when the field already contains emoji.
 
 - **Data tables and lists.** `SelectableList` and `DataTable` no longer collapse to zero height when `max_body_height` is unset, and `Tree` no longer collapses to zero height inside an auto-height or scrolling parent. `SelectableList`, `DataTable`, and `Tree` now scope their internal `VirtualList` keys by widget id so multiple instances in the same window no longer share scroll/row state.
 - **Data tables and lists.** `DataTable::empty_message` now sets the copy shown when a `Ready` table has no rows (default "No rows") instead of switching the table to the empty state and hiding rows it was given. To force the empty state, use `.state(DataTableState::Empty(message))`.

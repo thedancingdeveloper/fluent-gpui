@@ -1,4 +1,4 @@
-use crate::{BackgroundExecutor, Task};
+use crate::{BackgroundExecutor, Timer};
 use std::{
     future::Future,
     pin::Pin,
@@ -86,7 +86,7 @@ pub struct WithTimeout<T> {
     #[pin]
     future: T,
     #[pin]
-    timer: Task<()>,
+    timer: Timer,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -162,7 +162,7 @@ pub(crate) fn ceil_to_device_pixel(logical: f32, scale_factor: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use crate::TestAppContext;
+    use crate::{Task, TestAppContext};
 
     use super::*;
 
@@ -244,7 +244,7 @@ mod tests {
             .executor()
             .timer(long_duration)
             .with_timeout(short_duration, &cx.executor());
-        cx.executor().advance_clock(short_duration * 2);
+        cx.advance_clock(short_duration * 2);
         futures::FutureExt::now_or_never(fut)
             .unwrap_or_else(|| panic!("timeout should have triggered"))
             .expect_err("timeout");

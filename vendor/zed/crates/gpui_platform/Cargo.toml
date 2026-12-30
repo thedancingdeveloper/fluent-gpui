@@ -6,14 +6,19 @@ publish = false
 license = "Apache-2.0"
 description = "Selects the GPUI platform backend for the current target"
 repository = "https://github.com/zed-industries/gpui"
+homepage = "https://gpui.rs"
+keywords = ["gpui", "gui", "platform", "windowing"]
+categories = ["gui"]
 readme = "README.md"
 
 [lib]
 path = "src/gpui_platform.rs"
+test = false
 doctest = false
 
 [features]
-default = ["multithreaded"]
+default = ["multithreaded", "image", "keyring"]
+image = ["gpui/image"]
 # Threads in the browser: needs a nightly toolchain and a cross-origin-isolated
 # page. Off, gpui_platform_web builds on stable.
 multithreaded = []
@@ -22,11 +27,29 @@ font-kit = []
 # `current_headless_renderer`: the platform's renderer, drawing into an offscreen texture.
 headless-renderer = ["gpui/headless-renderer", "gpui_platform_windows/headless-renderer", "gpui_renderer_wgpu/headless-renderer"]
 inspector = ["gpui/inspector"]
-# `current_text_system`: the platform's real text system, built without a `Platform`.
-text-system = ["font-kit", "gpui_renderer_wgpu"]
-test-support = ["gpui/test-support", "gpui_platform_windows/test-support", "gpui_renderer_wgpu/test-support", "headless-renderer", "text-system"]
+keyring = ["gpui_platform_linux/keyring"]
+# The platform's real text system, in headless apps without `wayland` or `x11` and, built
+# without a `Platform`, from `current_text_system`.
+text-system = ["font-kit", "gpui_platform_linux/text-system", "gpui_renderer_wgpu"]
+test-support = ["gpui/test-support", "gpui_platform_linux/test-support", "gpui_platform_windows/test-support", "gpui_renderer_wgpu/test-support", "headless-renderer", "text-system"]
 wayland = ["gpui_platform_linux/wayland"]
 x11 = ["gpui_platform_linux/x11"]
+
+[[test]]
+name = "native"
+path = "tests/native/main.rs"
+harness = false
+
+[[test]]
+name = "lifecycle"
+path = "tests/lifecycle/main.rs"
+harness = false
+
+[[test]]
+name = "visual"
+path = "tests/visual/main.rs"
+harness = false
+required-features = ["test-support"]
 
 [[bench]]
 name = "atlas_upload"
@@ -59,6 +82,11 @@ harness = false
 required-features = ["bench-support"]
 
 [[bench]]
+name = "line_layout"
+harness = false
+required-features = ["bench-support"]
+
+[[bench]]
 name = "realistic_ui"
 harness = false
 required-features = ["bench-support"]
@@ -75,15 +103,22 @@ criterion = { features = ["html_reports"], version = "0.8.2" }
 # share dev-dependencies and must not build with it.
 gpui_platform = { path = "../gpui_platform", default-features = false, features = ["headless-renderer", "text-system"] }
 
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "freebsd", target_os = "illumos"))'.dev-dependencies]
+async-io = { version = "2.6" }
+async-process = { version = "2.6" }
+futures = { version = "0.3.34" }
+gpui_macros = { path = "../gpui_macros", package = "gpui-macros" }
+inventory = { version = "0.3.19" }
+libtest-mimic = "0.8.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 
 [target.'cfg(target_os = "ios")'.dependencies]
 
 [target.'cfg(target_os = "windows")'.dependencies]
-gpui_platform_windows = { path = "../gpui_platform_windows" }
-gpui = { path = "../gpui", default-features = false, features = ["windows-manifest"] }
+gpui_platform_windows = { path = "../gpui_platform_windows", default-features = false, features = ["d3d11", "windows-manifest"] }
 
-[target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies]
+[target.'cfg(all(any(target_os = "linux", target_os = "freebsd", target_os = "illumos"), not(target_env = "ohos")))'.dependencies]
 gpui_platform_linux = { path = "../gpui_platform_linux", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]

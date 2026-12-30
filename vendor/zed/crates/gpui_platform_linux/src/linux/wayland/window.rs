@@ -1,16 +1,14 @@
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
     ffi::c_void,
-    ops::Range,
     ptr::NonNull,
     rc::Rc,
-    sync::Arc,
     time::Instant,
 };
 
 use calloop::ping::Ping;
 use futures::channel::oneshot::Receiver;
-use gpui_util::collections::FxHashMap;
+use gpui_util::{ResultExt as _, collections::FxHashMap};
 
 use raw_window_handle as rwh;
 use wayland_backend::client::ObjectId;
@@ -33,15 +31,19 @@ use wayland_protocols::{
 use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1;
 
-use crate::linux::wayland::{display::WaylandDisplay, serial::SerialKind};
-use crate::linux::{Globals, Output, PendingActivation, WaylandClientStatePtr, get_window};
+use crate::linux::wayland::{
+    display::WaylandDisplay, serial::SerialKind, toplevel_icon::set_toplevel_icon,
+};
+use crate::linux::{
+    Globals, ImeInput, Output, PendingActivation, WaylandClientStatePtr, get_window,
+};
 use gpui::{
     AnyWindowHandle, Bounds, Capslock, Corners, Decorations, DevicePixels, ExternalDragPayload,
     FrameRequestSource, GpuSpecs, Modifiers, Pixels, PlatformAtlas, PlatformDisplay,
     PlatformFrameSignal, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
     PromptLevel, RequestFrameOptions, ResizeEdge, Scene, Size, Tiling, WindowAppearance,
-    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls, WindowDecorations,
-    WindowKind, WindowParams, WindowVisibility,
+    WindowBackgroundAppearance, WindowBounds, WindowControls, WindowDecorations, WindowKind,
+    WindowParams, WindowVisibility,
     layer_shell::{Anchor, LayerShellNotSupportedError},
     popup::PopupOptions,
     px, size,
@@ -101,13 +103,14 @@ struct InProgressConfigure {
     tiling: Tiling,
 }
 
-pub struct WaylandWindowState {
+pub(super) struct WaylandWindowState {
     surface_state: WaylandSurfaceState,
     parent: Option<WaylandWindowStatePtr>,
     /// Child surfaces mapped to whether they block this window's input (dialogs
     /// block, popups don't). Children are closed before this window closes.
     children: FxHashMap<ObjectId, bool>,
-    pub surface: wl_surface::WlSurface,
+    pub(super) surface: wl_surface::WlSurface,
+    title: String,
     app_id: Option<String>,
     appearance: WindowAppearance,
     kde_blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
@@ -146,7 +149,7 @@ pub struct WaylandWindowState {
     accesskit_adapter: Option<accesskit_unix::Adapter>,
 }
 
-pub enum WaylandSurfaceState {
+pub(super) enum WaylandSurfaceState {
     Xdg(WaylandXdgSurfaceState),
     LayerShell(WaylandLayerSurfaceState),
     Popup(WaylandPopupSurfaceState),
@@ -261,6 +264,27 @@ impl WaylandSurfaceState {
             .get_xdg_surface(&surface, &globals.qh, surface.id());
 
         let toplevel = xdg_surface.get_toplevel(&globals.qh, surface.id());
+
+        // Compositors match the window to its application as soon as the toplevel
+        // exists, so the app ID must be set before the slow renderer creation.
+        if let Some(title) = params
+            .titlebar
+            .as_ref()
+            .and_then(|titlebar| titlebar.title.as_ref())
+        {
+            toplevel.set_title(title.to_string());
+        }
+        if let Some(app_id) = params.app_id.as_ref() {
+            toplevel.set_app_id(app_id.clone());
+        }
+        if let Some((manager, icon)) = globals
+            .toplevel_icon_manager
+            .as_ref()
+            .zip(params.icon.as_deref())
+        {
+            set_toplevel_icon(globals, manager, &toplevel, icon).warn_on_err();
+        }
+
         let xdg_parent = parent.as_ref().and_then(|w| w.toplevel());
 
         if params.kind == WindowKind::Floating || params.kind == WindowKind::Dialog {
@@ -304,14 +328,14 @@ impl WaylandSurfaceState {
     }
 }
 
-pub struct WaylandXdgSurfaceState {
+pub(super) struct WaylandXdgSurfaceState {
     xdg_surface: xdg_surface::XdgSurface,
     toplevel: xdg_toplevel::XdgToplevel,
     decoration: Option<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1>,
     dialog: Option<XdgDialogV1>,
 }
 
-pub struct WaylandLayerSurfaceState {
+pub(super) struct WaylandLayerSurfaceState {
     layer_surface: zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
     anchor: Anchor,
     /// Last `set_size` request in protocol units. A zero axis is left to the compositor.
@@ -355,7 +379,7 @@ impl WaylandLayerSurfaceState {
     }
 }
 
-pub struct WaylandPopupSurfaceState {
+pub(super) struct WaylandPopupSurfaceState {
     xdg_surface: xdg_surface::XdgSurface,
     xdg_popup: xdg_popup::XdgPopup,
     // Kept so the popup can be re-anchored via `xdg_popup.reposition` when resized.
@@ -583,7 +607,7 @@ impl WaylandSurfaceState {
 }
 
 #[derive(Clone)]
-pub struct WaylandWindowStatePtr {
+pub(crate) struct WaylandWindowStatePtr {
     state: Rc<RefCell<WaylandWindowState>>,
     callbacks: Rc<RefCell<Callbacks>>,
     frame_loop: Rc<Cell<FrameLoop>>,
@@ -634,14 +658,6 @@ impl WaylandWindowState {
         };
 
         if let WaylandSurfaceState::Xdg(ref xdg_state) = surface_state {
-            if let Some(title) = options.titlebar.and_then(|titlebar| titlebar.title) {
-                xdg_state.toplevel.set_title(title.to_string());
-            }
-
-            if let Some(app_id) = options.app_id.as_ref() {
-                xdg_state.toplevel.set_app_id(app_id.clone());
-            }
-
             // Set max window size based on the GPU's maximum texture dimension.
             // This prevents the window from being resized larger than what the GPU can render.
             let max_texture_size = renderer.max_texture_size() as i32;
@@ -650,11 +666,17 @@ impl WaylandWindowState {
                 .set_max_size(max_texture_size, max_texture_size);
         }
 
+        let title = surface_state
+            .toplevel()
+            .and(options.titlebar)
+            .and_then(|titlebar| titlebar.title)
+            .unwrap_or_default();
         Ok(Self {
             surface_state,
             parent,
             children: FxHashMap::default(),
             surface,
+            title: title.to_string(),
             app_id: options.app_id,
             kde_blur: None,
             background_effects: None,
@@ -691,7 +713,7 @@ impl WaylandWindowState {
         })
     }
 
-    pub fn is_transparent(&self) -> bool {
+    pub(super) fn is_transparent(&self) -> bool {
         self.decorations == WindowDecorations::Client
             || self.background_appearance != WindowBackgroundAppearance::Opaque
     }
@@ -708,7 +730,7 @@ impl WaylandWindowState {
         }
     }
 
-    pub fn primary_output_scale(&mut self) -> i32 {
+    pub(super) fn primary_output_scale(&mut self) -> i32 {
         let mut scale = 1;
         // Keep the display the surface last left only while it is on no
         // other output.
@@ -730,7 +752,7 @@ impl WaylandWindowState {
         scale
     }
 
-    pub fn inset(&self) -> Pixels {
+    pub(super) fn inset(&self) -> Pixels {
         match self.decorations {
             WindowDecorations::Server => px(0.0),
             WindowDecorations::Client => self.client_inset.unwrap_or(px(0.0)),
@@ -774,13 +796,7 @@ enum FrameLoop {
     Parked,
 }
 
-pub(crate) struct WaylandWindow(pub WaylandWindowStatePtr);
-pub enum ImeInput {
-    InsertText(String),
-    SetMarkedText(String, Option<Range<usize>>),
-    UnmarkText,
-    DeleteText,
-}
+pub(crate) struct WaylandWindow(pub(super) WaylandWindowStatePtr);
 
 impl Drop for WaylandWindow {
     fn drop(&mut self) {
@@ -848,7 +864,7 @@ impl WaylandWindow {
         self.0.state.borrow_mut()
     }
 
-    pub fn new(
+    pub(super) fn new(
         handle: AnyWindowHandle,
         globals: Globals,
         gpu_context: gpui_renderer_wgpu::GpuContext,
@@ -907,31 +923,31 @@ impl WaylandWindow {
 }
 
 impl WaylandWindowStatePtr {
-    pub fn handle(&self) -> AnyWindowHandle {
+    pub(crate) fn handle(&self) -> AnyWindowHandle {
         self.state.borrow().handle
     }
 
-    pub fn surface(&self) -> wl_surface::WlSurface {
+    pub(crate) fn surface(&self) -> wl_surface::WlSurface {
         self.state.borrow().surface.clone()
     }
 
-    pub fn toplevel(&self) -> Option<xdg_toplevel::XdgToplevel> {
+    pub(crate) fn toplevel(&self) -> Option<xdg_toplevel::XdgToplevel> {
         self.state.borrow().surface_state.toplevel().cloned()
     }
 
     /// The `xdg_surface` backing this window, if it has one. Used to anchor child popups.
-    pub fn xdg_surface(&self) -> Option<xdg_surface::XdgSurface> {
+    pub(crate) fn xdg_surface(&self) -> Option<xdg_surface::XdgSurface> {
         self.state.borrow().surface_state.xdg_surface().cloned()
     }
 
     /// The layer-shell surface backing this window, if it is one. Used to anchor child popups.
-    pub fn layer_surface(&self) -> Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1> {
+    pub(crate) fn layer_surface(&self) -> Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1> {
         self.state.borrow().surface_state.layer_surface().cloned()
     }
 
     /// This window's xdg window geometry in surface-local coordinates. Child popup anchor
     /// rectangles are relative to it, while gpui coordinates are surface-local.
-    pub fn window_geometry(&self) -> Bounds<Pixels> {
+    pub(crate) fn window_geometry(&self) -> Bounds<Pixels> {
         let state = self.state.borrow();
         inset_by_tiling(
             state.bounds.map_origin(|_| px(0.0)),
@@ -940,21 +956,21 @@ impl WaylandWindowStatePtr {
         )
     }
 
-    pub fn ptr_eq(&self, other: &Self) -> bool {
+    pub(crate) fn ptr_eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.state, &other.state)
     }
 
-    pub fn add_child(&self, child: ObjectId, blocking: bool) {
+    pub(crate) fn add_child(&self, child: ObjectId, blocking: bool) {
         let mut state = self.state.borrow_mut();
         state.children.insert(child, blocking);
     }
 
-    pub fn is_blocked(&self) -> bool {
+    pub(crate) fn is_blocked(&self) -> bool {
         let state = self.state.borrow();
         state.children.values().any(|&blocking| blocking)
     }
 
-    pub fn frame(&self, signal_at: Option<Instant>, signal_source: FrameRequestSource) {
+    pub(crate) fn frame(&self, signal_at: Option<Instant>, signal_source: FrameRequestSource) {
         self.frame_loop.set(FrameLoop::Ticking);
         let mut state = self.state.borrow_mut();
         state.resize_throttle = false;
@@ -970,6 +986,7 @@ impl WaylandWindowStatePtr {
             return;
         };
         request_frame_callback(RequestFrameOptions {
+            bypass_inactive_throttling: false,
             force_render,
             require_presentation,
             signal_at,
@@ -1025,7 +1042,7 @@ impl WaylandWindowStatePtr {
         self.frame_loop.set(FrameLoop::Parked);
     }
 
-    pub fn frame_callback_fired(&self, signal_at: Option<Instant>) {
+    pub(crate) fn frame_callback_fired(&self, signal_at: Option<Instant>) {
         // Another wl_surface commit may have carried this callback while a retry
         // timer owned the render-loop wakeup.
         self.state.borrow_mut().pending_frame_callback = None;
@@ -1034,7 +1051,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn scheduled_frame_fired(&self) {
+    pub(crate) fn scheduled_frame_fired(&self) {
         if self.frame_loop.get() == FrameLoop::Scheduled {
             // Stamped when the frame turn starts rather than when it was
             // scheduled, as display-driven signals are on other platforms:
@@ -1047,7 +1064,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn retry_timer_fired(&self, signal_at: Instant) {
+    pub(crate) fn retry_timer_fired(&self, signal_at: Instant) {
         if self.frame_loop.get() == FrameLoop::RetryScheduled {
             self.frame(
                 PlatformFrameSignal::capture(|| signal_at),
@@ -1056,11 +1073,11 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn is_configured(&self) -> bool {
+    pub(crate) fn is_configured(&self) -> bool {
         self.frame_loop.get() != FrameLoop::Unconfigured
     }
 
-    pub fn schedule_frame(&self) {
+    pub(crate) fn schedule_frame(&self) {
         match self.frame_loop.get() {
             FrameLoop::Parked => {
                 self.frame_loop.set(FrameLoop::Scheduled);
@@ -1075,7 +1092,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    fn request_redraw(&self) {
+    pub(super) fn request_redraw(&self) {
         self.state.borrow_mut().redraw_requested = true;
         self.schedule_frame();
     }
@@ -1106,7 +1123,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn handle_xdg_surface_event(&self, event: xdg_surface::Event) {
+    pub(crate) fn handle_xdg_surface_event(&self, event: xdg_surface::Event) {
         if let xdg_surface::Event::Configure { serial } = event {
             {
                 let mut state = self.state.borrow_mut();
@@ -1124,7 +1141,7 @@ impl WaylandWindowStatePtr {
                 let mut state = self.state.borrow_mut();
 
                 if let Some(mut configure) = state.in_progress_configure.take() {
-                    let got_unmaximized = state.maximized && !configure.maximized;
+                    let was_maximized = state.maximized;
                     let fullscreen_changed = state.fullscreen != configure.fullscreen;
                     let mode_changed = fullscreen_changed || state.maximized != configure.maximized;
                     state.fullscreen = configure.fullscreen;
@@ -1141,12 +1158,12 @@ impl WaylandWindowStatePtr {
                             state.resize_throttle = true;
                         }
                         if !configure.fullscreen && !configure.maximized {
-                            if got_unmaximized {
-                                configure.size = Some(state.window_bounds.size);
-                            } else if state.surface_state.xdg_surface().is_some() {
+                            if state.surface_state.xdg_surface().is_some() {
                                 // Only xdg sizes describe window geometry excluding client insets.
-                                configure.size =
-                                    compute_outer_size(state.inset(), configure.size, state.tiling);
+                                configure.size = configure.windowed_size(
+                                    state.inset(),
+                                    was_maximized.then_some(state.window_bounds.size),
+                                );
                             }
                             if let Some(size) = configure.size {
                                 state.window_bounds = Bounds {
@@ -1208,7 +1225,10 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn handle_toplevel_decoration_event(&self, event: zxdg_toplevel_decoration_v1::Event) {
+    pub(crate) fn handle_toplevel_decoration_event(
+        &self,
+        event: zxdg_toplevel_decoration_v1::Event,
+    ) {
         if let zxdg_toplevel_decoration_v1::Event::Configure { mode } = event {
             match mode {
                 WEnum::Value(zxdg_toplevel_decoration_v1::Mode::ServerSide) => {
@@ -1242,75 +1262,22 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn handle_fractional_scale_event(&self, event: wp_fractional_scale_v1::Event) {
+    pub(crate) fn handle_fractional_scale_event(&self, event: wp_fractional_scale_v1::Event) {
         if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
             self.rescale(scale as f32 / 120.0);
             self.request_redraw();
         }
     }
 
-    pub fn handle_toplevel_event(&self, event: xdg_toplevel::Event) -> bool {
+    pub(crate) fn handle_toplevel_event(&self, event: xdg_toplevel::Event) -> bool {
         match event {
             xdg_toplevel::Event::Configure {
                 width,
                 height,
                 states,
             } => {
-                let size = if width == 0 || height == 0 {
-                    None
-                } else {
-                    Some(size(px(width as f32), px(height as f32)))
-                };
-
-                let states = extract_states::<xdg_toplevel::State>(&states);
-
-                let mut tiling = Tiling::default();
-                let mut fullscreen = false;
-                let mut maximized = false;
-                let mut resizing = false;
-                let mut visibility = WindowVisibility::Visible;
-
-                for state in states {
-                    match state {
-                        xdg_toplevel::State::Maximized => {
-                            maximized = true;
-                        }
-                        xdg_toplevel::State::Fullscreen => {
-                            fullscreen = true;
-                        }
-                        xdg_toplevel::State::Resizing => resizing = true,
-                        xdg_toplevel::State::Suspended => visibility = WindowVisibility::Hidden,
-                        xdg_toplevel::State::TiledTop => {
-                            tiling.top = true;
-                        }
-                        xdg_toplevel::State::TiledLeft => {
-                            tiling.left = true;
-                        }
-                        xdg_toplevel::State::TiledRight => {
-                            tiling.right = true;
-                        }
-                        xdg_toplevel::State::TiledBottom => {
-                            tiling.bottom = true;
-                        }
-                        _ => {
-                            // noop
-                        }
-                    }
-                }
-
-                if fullscreen || maximized {
-                    tiling = Tiling::tiled();
-                }
-
-                let mut state = self.state.borrow_mut();
-                state.in_progress_configure = Some(InProgressConfigure {
-                    size,
-                    fullscreen,
-                    maximized,
-                    resizing,
-                    visibility,
-                    tiling,
-                });
+                self.state.borrow_mut().in_progress_configure =
+                    Some(InProgressConfigure::toplevel(width, height, &states));
 
                 false
             }
@@ -1364,7 +1331,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn handle_layersurface_event(&self, event: zwlr_layer_surface_v1::Event) -> bool {
+    pub(crate) fn handle_layersurface_event(&self, event: zwlr_layer_surface_v1::Event) -> bool {
         match event {
             zwlr_layer_surface_v1::Event::Configure {
                 width,
@@ -1400,7 +1367,7 @@ impl WaylandWindowStatePtr {
     }
 
     // Returns `true` if the popup should be closed.
-    pub fn handle_popup_event(&self, event: xdg_popup::Event) -> bool {
+    pub(crate) fn handle_popup_event(&self, event: xdg_popup::Event) -> bool {
         match event {
             // Only the size is needed, the position is the compositor's. The following
             // xdg_surface.configure applies the change.
@@ -1430,7 +1397,7 @@ impl WaylandWindowStatePtr {
     }
 
     #[allow(clippy::mutable_key_type)]
-    pub fn handle_surface_event(
+    pub(crate) fn handle_surface_event(
         &self,
         event: wl_surface::Event,
         outputs: FxHashMap<ObjectId, Output>,
@@ -1501,34 +1468,19 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn handle_ime(&self, ime: ImeInput) {
+    pub(crate) fn handle_ime(&self, ime: ImeInput) {
         if self.is_blocked() {
             return;
         }
         let mut state = self.state.borrow_mut();
         if let Some(mut input_handler) = state.input_handler.take() {
             drop(state);
-            match ime {
-                ImeInput::InsertText(text) => {
-                    input_handler.replace_text_in_range(None, &text);
-                }
-                ImeInput::SetMarkedText(text, new_selected_range) => {
-                    input_handler.replace_and_mark_text_in_range(None, &text, new_selected_range);
-                }
-                ImeInput::UnmarkText => {
-                    input_handler.unmark_text();
-                }
-                ImeInput::DeleteText => {
-                    if let Some(marked) = input_handler.marked_text_range() {
-                        input_handler.replace_text_in_range(Some(marked), "");
-                    }
-                }
-            }
+            ime.dispatch(&mut input_handler);
             self.state.borrow_mut().input_handler = Some(input_handler);
         }
     }
 
-    pub fn get_ime_area(&self) -> Option<Bounds<Pixels>> {
+    pub(crate) fn get_ime_area(&self) -> Option<Bounds<Pixels>> {
         let mut state = self.state.borrow_mut();
         let mut bounds: Option<Bounds<Pixels>> = None;
         if let Some(mut input_handler) = state.input_handler.take() {
@@ -1539,20 +1491,20 @@ impl WaylandWindowStatePtr {
         bounds
     }
 
-    pub fn set_size_and_scale(&self, size: Option<Size<Pixels>>, scale: Option<f32>) {
+    pub(crate) fn set_size_and_scale(&self, size: Option<Size<Pixels>>, scale: Option<f32>) {
         let (size, scale) = {
             let mut state = self.state.borrow_mut();
-            if size.is_none_or(|size| size == state.bounds.size)
-                && scale.is_none_or(|scale| scale == state.scale)
-            {
+            // A zero or negative viewport destination is a protocol error. Clamp the current size
+            // too, since a window can be created empty and then only rescaled.
+            let size = size
+                .unwrap_or(state.bounds.size)
+                .map(|dimension| px(f32::from(dimension).max(1.0)));
+            let scale = scale.unwrap_or(state.scale);
+            if size == state.bounds.size && scale == state.scale {
                 return;
             }
-            if let Some(size) = size {
-                state.bounds.size = size;
-            }
-            if let Some(scale) = scale {
-                state.scale = scale;
-            }
+            state.bounds.size = size;
+            state.scale = scale;
             let device_bounds = state.bounds.to_device_pixels(state.scale);
             if let Some(renderer) = &mut state.renderer {
                 renderer.update_drawable_size(device_bounds.size);
@@ -1585,15 +1537,15 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn resize(&self, size: Size<Pixels>) {
+    pub(crate) fn resize(&self, size: Size<Pixels>) {
         self.set_size_and_scale(Some(size), None);
     }
 
-    pub fn rescale(&self, scale: f32) {
+    pub(crate) fn rescale(&self, scale: f32) {
         self.set_size_and_scale(None, Some(scale));
     }
 
-    pub fn close(&self) {
+    pub(crate) fn close(&self) {
         let state = self.state.borrow();
         // Closing is deferred to a task, which can run after the client is dropped by a switch to
         // headless mode. The client's window map, and so any child window, is gone with it.
@@ -1618,7 +1570,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn handle_input(&self, input: PlatformInput) {
+    pub(crate) fn handle_input(&self, input: PlatformInput) {
         if self.is_blocked() {
             return;
         }
@@ -1643,7 +1595,10 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn set_focused(&self, focus: bool) {
+    pub(crate) fn set_focused(&self, focus: bool) {
+        if self.state.borrow().active == focus {
+            return;
+        }
         self.state.borrow_mut().active = focus;
         let callback = self.callbacks.borrow_mut().active_status_change.take();
         if let Some(mut fun) = callback {
@@ -1655,7 +1610,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn set_hovered(&self, focus: bool) {
+    pub(crate) fn set_hovered(&self, focus: bool) {
         let callback = self.callbacks.borrow_mut().hover_status_change.take();
         if let Some(mut fun) = callback {
             fun(focus);
@@ -1673,7 +1628,7 @@ impl WaylandWindowStatePtr {
 
     /// Updates the window's copy of an output it is on after the compositor
     /// changes the output's properties, such as its mode.
-    pub fn handle_output_changed(&self, id: &ObjectId, output: &Output) {
+    pub(crate) fn handle_output_changed(&self, id: &ObjectId, output: &Output) {
         let mut state = self.state.borrow_mut();
         let Some(entered) = state.outputs.get_mut(id) else {
             return;
@@ -1694,7 +1649,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn set_appearance(&mut self, appearance: WindowAppearance) {
+    pub(crate) fn set_appearance(&mut self, appearance: WindowAppearance) {
         self.state.borrow_mut().appearance = appearance;
 
         let callback = self.callbacks.borrow_mut().appearance_changed.take();
@@ -1704,7 +1659,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn set_button_layout(&self) {
+    pub(crate) fn set_button_layout(&self) {
         let callback = self.callbacks.borrow_mut().button_layout_changed.take();
         if let Some(mut fun) = callback {
             fun();
@@ -1712,7 +1667,7 @@ impl WaylandWindowStatePtr {
         }
     }
 
-    pub fn primary_output_scale(&self) -> i32 {
+    pub(crate) fn primary_output_scale(&self) -> i32 {
         self.state.borrow_mut().primary_output_scale()
     }
 }
@@ -1756,6 +1711,12 @@ impl rwh::HasDisplayHandle for WaylandWindow {
 }
 
 impl PlatformWindow for WaylandWindow {
+    gpui::if_x11! {
+        fn map_window(&mut self) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.borrow().bounds
     }
@@ -1964,9 +1925,15 @@ impl PlatformWindow for WaylandWindow {
         self.borrow().hovered
     }
 
+    fn get_title(&self) -> String {
+        self.borrow().title.clone()
+    }
+
     fn set_title(&mut self, title: &str) {
-        if let Some(toplevel) = self.borrow().surface_state.toplevel() {
+        let mut state = self.borrow_mut();
+        if let Some(toplevel) = state.surface_state.toplevel() {
             toplevel.set_title(title.to_string());
+            title.clone_into(&mut state.title);
         }
     }
 
@@ -2074,9 +2041,6 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().close = Some(callback);
     }
 
-    fn on_hit_test_window_control(&self, _callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {
-    }
-
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>) {
         self.0.callbacks.borrow_mut().appearance_changed = Some(callback);
     }
@@ -2085,11 +2049,11 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().button_layout_changed = Some(callback);
     }
 
-    fn draw(&self, scene: &Scene) {
+    fn draw(&self, scene: &Scene) -> gpui::DrawOutcome {
         let mut state = self.borrow_mut();
         let state = &mut *state;
         let Some(renderer) = &mut state.renderer else {
-            return;
+            return gpui::DrawOutcome::Presented;
         };
 
         if renderer.device_lost() {
@@ -2111,7 +2075,7 @@ impl PlatformWindow for WaylandWindow {
             }
 
             state.redraw_requested = true;
-            return;
+            return gpui::DrawOutcome::Presented;
         }
 
         // Surface state changed during this GPUI tick is included in this presentation.
@@ -2131,13 +2095,27 @@ impl PlatformWindow for WaylandWindow {
         if renderer.needs_redraw() {
             state.redraw_requested = true;
         }
+        gpui::DrawOutcome::Presented
     }
 
     fn schedule_frame(&self) {
         self.0.schedule_frame();
     }
 
-    fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    #[cfg(feature = "test-support")]
+    fn render_to_image(&self, scene: &Scene) -> anyhow::Result<gpui::BgraImage> {
+        use anyhow::Context as _;
+
+        let mut state = self.borrow_mut();
+        let background = state.background_appearance;
+        state
+            .renderer
+            .as_mut()
+            .context("the window's renderer was dropped")?
+            .render_to_image(scene, background)
+    }
+
+    fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         self.borrow()
             .renderer
             .as_ref()
@@ -2554,30 +2532,54 @@ impl ResizeEdgeWaylandExt for ResizeEdge {
     }
 }
 
-/// The configuration event is in terms of the window geometry, which we are constantly
-/// updating to account for the client decorations. But that's not the area we want to render
-/// to, due to our intrusize CSD. So, here we calculate the 'actual' size, by adding back in the insets
-fn compute_outer_size(
-    inset: Pixels,
-    new_size: Option<Size<Pixels>>,
-    tiling: Tiling,
-) -> Option<Size<Pixels>> {
-    new_size.map(|mut new_size| {
-        if !tiling.top {
-            new_size.height += inset;
+impl InProgressConfigure {
+    fn toplevel(width: i32, height: i32, states: &[u8]) -> Self {
+        let mut configure = Self {
+            size: (width != 0 && height != 0).then(|| size(px(width as f32), px(height as f32))),
+            fullscreen: false,
+            maximized: false,
+            resizing: false,
+            visibility: WindowVisibility::Visible,
+            tiling: Tiling::default(),
+        };
+        for state in extract_states::<xdg_toplevel::State>(states) {
+            match state {
+                xdg_toplevel::State::Maximized => configure.maximized = true,
+                xdg_toplevel::State::Fullscreen => configure.fullscreen = true,
+                xdg_toplevel::State::Resizing => configure.resizing = true,
+                xdg_toplevel::State::Suspended => configure.visibility = WindowVisibility::Hidden,
+                xdg_toplevel::State::TiledTop => configure.tiling.top = true,
+                xdg_toplevel::State::TiledLeft => configure.tiling.left = true,
+                xdg_toplevel::State::TiledRight => configure.tiling.right = true,
+                xdg_toplevel::State::TiledBottom => configure.tiling.bottom = true,
+                _ => {}
+            }
         }
-        if !tiling.bottom {
-            new_size.height += inset;
+        if configure.fullscreen || configure.maximized {
+            configure.tiling = Tiling::tiled();
         }
-        if !tiling.left {
-            new_size.width += inset;
-        }
-        if !tiling.right {
-            new_size.width += inset;
-        }
+        configure
+    }
 
-        new_size
-    })
+    fn windowed_size(&self, inset: Pixels, restore: Option<Size<Pixels>>) -> Option<Size<Pixels>> {
+        // Fall back to the saved outer size only when the compositor gave no complete geometry.
+        let Some(mut outer) = self.size else {
+            return restore;
+        };
+        if !self.tiling.top {
+            outer.height += inset;
+        }
+        if !self.tiling.bottom {
+            outer.height += inset;
+        }
+        if !self.tiling.left {
+            outer.width += inset;
+        }
+        if !self.tiling.right {
+            outer.width += inset;
+        }
+        Some(outer)
+    }
 }
 
 fn inset_by_tiling(mut bounds: Bounds<Pixels>, inset: Pixels, tiling: Tiling) -> Bounds<Pixels> {
@@ -2597,6 +2599,32 @@ fn inset_by_tiling(mut bounds: Bounds<Pixels>, inset: Pixels, tiling: Tiling) ->
     }
 
     bounds
+}
+
+#[cfg(test)]
+mod toplevel_size_tests {
+    use super::*;
+
+    #[test]
+    fn first_unmaximize_configure_prefers_compositor_geometry() {
+        let restore = size(px(1280.), px(860.));
+        let inset = px(10.);
+        let previous = InProgressConfigure::toplevel(
+            3200,
+            1800,
+            &(xdg_toplevel::State::Maximized as u32).to_ne_bytes(),
+        );
+        let resizing = (xdg_toplevel::State::Resizing as u32).to_ne_bytes();
+        let fallback = previous.maximized.then_some(restore);
+        let resize = InProgressConfigure::toplevel(3042, 1670, &resizing);
+        assert_eq!(
+            resize.windowed_size(inset, fallback),
+            Some(size(px(3062.), px(1690.)))
+        );
+
+        let unspecified = InProgressConfigure::toplevel(0, 0, &[]);
+        assert_eq!(unspecified.windowed_size(inset, fallback), Some(restore));
+    }
 }
 
 #[cfg(test)]

@@ -584,7 +584,7 @@ mod tests {
         let handle = ScrollHandle::new();
         let h = handle.clone();
         let (_, cx) = open_fluent_test_window(cx, move |_, _| Host { handle: h });
-        cx.update(|w, a| w.draw(a).clear(a));
+        cx.update(|w, a| w.draw(a));
         assert_eq!(handle.max_offset().y, px(600.0));
         let bar = cx.selector_bounds("bar").expect("scrollbar is laid out");
         // The bottom of the track is below the thumb, so it pages forward.

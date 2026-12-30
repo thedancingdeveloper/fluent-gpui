@@ -451,8 +451,8 @@ mod tests {
     }
 
     fn settle(cx: &mut VisualTestContext) {
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     /// Regression for WI-4840: the app is set up through the startup path only

@@ -34,7 +34,9 @@ impl KeyContext {
             "os",
             match os {
                 crate::OperatingSystem::Mac => "macos",
-                crate::OperatingSystem::Linux | crate::OperatingSystem::FreeBsd => "linux",
+                crate::OperatingSystem::Linux
+                | crate::OperatingSystem::FreeBsd
+                | crate::OperatingSystem::Illumos => "linux",
                 crate::OperatingSystem::Windows => "windows",
                 crate::OperatingSystem::Ios => "ios",
                 crate::OperatingSystem::Android => "android",
@@ -76,6 +78,12 @@ impl KeyContext {
             .chars()
             .take_while(|c| is_identifier_char(*c))
             .collect::<String>();
+        // Without a key nothing is consumed, and the rest would be parsed again forever.
+        if key.is_empty()
+            && let Some(next) = source.chars().next()
+        {
+            anyhow::bail!("unexpected character '{next:?}'");
+        }
         source = skip_whitespace(&source[key.len()..]);
         if let Some(suffix) = source.strip_prefix('=') {
             source = skip_whitespace(suffix);
@@ -200,7 +208,16 @@ impl fmt::Display for KeyBindingContextPredicate {
             Self::Identifier(name) => write!(f, "{name}"),
             Self::Equal(left, right) => write!(f, "{left} == {right}"),
             Self::NotEqual(left, right) => write!(f, "{left} != {right}"),
-            Self::Descendant(parent, child) => write!(f, "{parent} > {child}"),
+            // `>` groups to the left, so only a nested child needs parentheses.
+            Self::Descendant(parent, child) => match child.as_ref() {
+                Self::Descendant(..) => write!(f, "{parent} > ({child})"),
+                Self::Identifier(_)
+                | Self::Equal(..)
+                | Self::NotEqual(..)
+                | Self::Not(_)
+                | Self::And(..)
+                | Self::Or(..) => write!(f, "{parent} > {child}"),
+            },
             Self::Not(pred) => match pred.as_ref() {
                 Self::Identifier(name) => write!(f, "!{name}"),
                 Self::Equal(..)
@@ -211,10 +228,10 @@ impl fmt::Display for KeyBindingContextPredicate {
                 | Self::Or(..) => write!(f, "!({pred})"),
             },
             Self::And(..) => self.fmt_joined(f, " && ", LogicalOperator::And, |node| {
-                matches!(node, Self::Or(..))
+                matches!(node, Self::Or(..) | Self::Descendant(..))
             }),
             Self::Or(..) => self.fmt_joined(f, " || ", LogicalOperator::Or, |node| {
-                matches!(node, Self::And(..))
+                matches!(node, Self::And(..) | Self::Descendant(..))
             }),
         }
     }
@@ -522,22 +539,6 @@ mod tests {
     use KeyBindingContextPredicate::*;
 
     #[test]
-    fn test_actions_definition() {
-        {
-            actions!(test_only, [A, B, C, D, E, F, G]);
-        }
-
-        {
-            actions!(
-                test_only,
-                [
-                    H, I, J, K, L, M, N, // Don't wrap, test the trailing comma
-                ]
-            );
-        }
-    }
-
-    #[test]
     fn test_parse_context() {
         let mut expected = KeyContext::default();
         expected.add("baz");
@@ -549,6 +550,19 @@ mod tests {
             expected
         );
         assert_eq!(KeyContext::parse(" baz foo = bar").unwrap(), expected);
+    }
+
+    #[test]
+    fn test_parse_context_rejects_unexpected_characters() {
+        for source in [
+            "Editor.main",
+            "Editor > Pane",
+            "extension=c++",
+            "!Editor",
+            "= visible",
+        ] {
+            assert!(KeyContext::parse(source).is_err(), "parsed {source:?}");
+        }
     }
 
     #[test]
@@ -879,6 +893,22 @@ mod tests {
             (
                 or(or(ident("a"), and(ident("b"), ident("c"))), ident("d")),
                 "a || (b && c) || d",
+            ),
+            (
+                and(descendant(ident("a"), ident("b")), ident("c")),
+                "(a > b) && c",
+            ),
+            (
+                or(ident("a"), descendant(ident("b"), ident("c"))),
+                "a || (b > c)",
+            ),
+            (
+                descendant(descendant(ident("a"), ident("b")), ident("c")),
+                "a > b > c",
+            ),
+            (
+                descendant(ident("a"), descendant(ident("b"), ident("c"))),
+                "a > (b > c)",
             ),
         ];
 

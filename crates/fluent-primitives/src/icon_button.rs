@@ -239,15 +239,15 @@ mod tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     #[gpui::test]
     fn click_enter_and_space_activate_when_enabled(cx: &mut TestAppContext) {
         let (clicks, cx) = open(cx, false);
         cx.click_selector("icon-button");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         press(cx, "enter");
         press(cx, "space");
         assert_eq!(clicks.get(), 3);
@@ -318,7 +318,7 @@ mod tests {
     #[gpui::test]
     fn square_size_follows_tokens_and_icon_is_centred(cx: &mut TestAppContext) {
         let (_, vcx) = open_fluent_test_window(cx, |_, _| Probe);
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         let t = vcx.update(|_, app| app.theme().components);
         let want = [
             (t.button_small_height, t.button_small_icon_size),
