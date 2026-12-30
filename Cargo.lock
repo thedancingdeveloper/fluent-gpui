@@ -1599,7 +1599,7 @@ checksum = "8ce81f49ae8a0482e4c55ea62ebbd7e5a686af544c00b9d090bba3ff9be97b3d"
 
 [[package]]
 name = "fluent-app"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "fluent-core",
  "fluent-layout",
@@ -1611,7 +1611,7 @@ dependencies = [
 
 [[package]]
 name = "fluent-core"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
@@ -1619,7 +1619,7 @@ dependencies = [
 
 [[package]]
 name = "fluent-layout"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "criterion",
  "fluent-core",
@@ -1631,7 +1631,7 @@ dependencies = [
 
 [[package]]
 name = "fluent-primitives"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "criterion",
  "fluent-core",
@@ -1642,7 +1642,7 @@ dependencies = [
 
 [[package]]
 name = "fluent-ribbon"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "fluent-core",
  "fluent-primitives",

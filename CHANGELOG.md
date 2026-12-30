@@ -13,7 +13,7 @@ of the vendored Zed commit the release is built on (for example
 `v4.0.0+zed.ba63a022c9a2`). Pin the tag, not a branch. How a release is cut is
 described in [docs/maintainers/RELEASING.md](docs/maintainers/RELEASING.md).
 
-## Unreleased (next release: 4.0.1)
+## Unreleased (next release: 4.1.1)
 
 <!--
 How to add an entry (whoever lands a change writes its entry, in the same change):
@@ -27,34 +27,31 @@ How to add an entry (whoever lands a change writes its entry, in the same change
 - scripts/check-changelog.sh checks the format.
 -->
 
+## 4.1.0 - 2026-12-30
+
 ### Added
 
-- **Video rendering.** Re-ported video-frame patches (`video-frames`, `video-frames-directx`, `video-sampler-nearest`) onto the standalone `zed-industries/gpui` vendor (wgpu 31.0.1 / `gpui_renderer_d3d11`). `VideoTextureId`, `VideoFrame`, `VideoFilter`, `VideoFramePixels` types in gpui; `Window::{alloc_video_texture, upload_video_frame, paint_video_frame, free_video_texture}` API; wgpu and d3d11 renderers with per-texture linear/nearest sampler selection.
-- **Data tables and lists.** `DataCell::element` renders custom elements inside table cells while keeping `DataCell::text` for accessibility and sorting; `DataTable::on_row_context_menu` and `DataTable::on_column_resize` expose row right-clicks and column-resize widths; `DataColumn::fill` lets a column flex-grow to fill remaining table width; `DataTable::fill_height` opts a table into filling a definite-height parent even when short or empty; `VirtualList::sizing_behavior` and `VirtualList::infer_height` control intrinsic height sizing.
-- **Data tables and lists.** Desktop-grid options on `DataTable`: `borderless` drops the outer frame for flush pane embedding, `selected_ids` highlights several selected rows, `compact` uses 26px rows, `striped` tints alternate rows, and `on_header_context_menu` reports header right-clicks for column pickers. Selected rows now show an accent-tinted wash with a 2px leading accent bar (softer when the table is unfocused) instead of the neutral selected fill.
-- **Application shell.** `fluent_app::workspace` constructs a `Workspace` pre-wired with `TitleBar::from_window_title` and `ModalHost`.
-- **Theme and icons.** The dark theme now uses cool-neutral surfaces with distinct elevation steps for chrome, content canvas, controls and popovers, plus crisper hairline dividers. `FluentAssets` adds built-in `link`, `rss`, `error`, `warning`, `info` and `sync` icons.
+- **Data tables.** Use custom cell elements, row context menus, column resizing and empty-state messages. Custom cells keep their text for sorting and accessibility. ([#103](https://github.com/thedancingdeveloper/fluent-gpui/pull/103), [7d1ee75](https://github.com/thedancingdeveloper/fluent-gpui/commit/7d1ee75b97d39c229de597cf624e23e38239f2b1))
+- **Desktop grids.** DataTable supports multiple selected rows, compact and striped rows, borderless layouts and header context menus. ([#104](https://github.com/thedancingdeveloper/fluent-gpui/pull/104), [2bde5a7](https://github.com/thedancingdeveloper/fluent-gpui/commit/2bde5a705b62b6673dd8370798156e014351ad6a))
+- **Application shell.** Build a workspace with a window title and modal host using fluent_app::workspace. ([#103](https://github.com/thedancingdeveloper/fluent-gpui/pull/103), [7d1ee75](https://github.com/thedancingdeveloper/fluent-gpui/commit/7d1ee75b97d39c229de597cf624e23e38239f2b1))
+- **Icons and dark theme.** Added link, RSS, error, warning, info and sync icons. Dark surfaces now distinguish chrome, canvas, controls and popovers. ([#104](https://github.com/thedancingdeveloper/fluent-gpui/pull/104), [1c79f42](https://github.com/thedancingdeveloper/fluent-gpui/commit/1c79f428fd11465f55aa094fb06761bb69ca021b))
 
 ### Changed
 
-- **GPUI.** Updated to [d5a7fa7a2247](https://github.com/zed-industries/gpui/commit/d5a7fa7a22474407dc6ab8350c6c122c9bcb726a) ([upstream changes](https://github.com/zed-industries/gpui/compare/29358526635178823e10facbc4c0d1f713deeb0f...d5a7fa7a22474407dc6ab8350c6c122c9bcb726a)). Terminal views now handle page scrolling. Test helpers deliver explicit display frames, simulated keystrokes include release, and AccessKit snapshots report zero-based positions. SVG fonts resolve through the application text system.
-
-- **Vendoring and toolchain.** Vendored upstream updated to `zed-industries/gpui` @ `293585266351` (v0.3.1); 10 obsolete crates removed, 15 crates in the new closure. Rust toolchain bumped to 1.100.0. Four local patches dropped: `backport-cached-view-subscriptions` (merged upstream), `test-a11y-activation` (superseded by upstream `simulate_accessibility_activation()`), `backdrop-blur` and `element-scale` (zero consumers). `open_window` call sites migrated for async `Task<Result<WindowHandle>>` return; hand-written `IntoElement` impls removed (upstream blanket impl).
-- **Vendoring tooling.** `scripts/vendor-zed.py` now targets the standalone `zed-industries/gpui` repository instead of `zed-industries/zed`. `--gpui` is the new flag name (`--zed` still works). The script handles `package` aliases, `default-features` preservation, and all `workspace.package` fields from the standalone repo. Excluded crate names updated to `gpui_platform_macos`, `gpui_platform_apple`, `gpui_platform_ios`, `gpui_platform_web`. The crate closure drops from 24 to ~15 crates.
-- **Data tables and lists.** Without `max_body_height`, `SelectableList` now sizes to its row content (clamped to any definite parent height), and so does `Tree`, instead of requesting `h_full()` on an auto-height wrapper; `DataTable` does the same unless `DataTable::fill_height(true)` is set. `fill_height` is a `DataTable` option only: use it when a short or empty table should stretch to fill a definite-height or `flex_1` pane.
+- **GPUI and Rust.** The vendored source now follows standalone [GPUI d5a7fa7a2247](https://github.com/zed-industries/gpui/commit/d5a7fa7a22474407dc6ab8350c6c122c9bcb726a). The workspace uses Rust 1.100.0. Terminal views support page scrolling and SVG fonts resolve through the application text system. ([#114](https://github.com/thedancingdeveloper/fluent-gpui/pull/114), [31c9fcc](https://github.com/thedancingdeveloper/fluent-gpui/commit/31c9fcc2c46b00327f519b67f11977ef69ab60c9))
+- **Rendering.** The standalone GPUI migration retains video rendering on DirectX 11 and wgpu, including nearest-neighbour sampling. Backdrop blur is no longer included. ([#107](https://github.com/thedancingdeveloper/fluent-gpui/pull/107), [290379a](https://github.com/thedancingdeveloper/fluent-gpui/commit/290379aa7caad696322ab27b19a145fa199b8639), [c0ce8d3](https://github.com/thedancingdeveloper/fluent-gpui/commit/c0ce8d3ffac55e12be076128cdd20204318c3d26), [bf9eb9e](https://github.com/thedancingdeveloper/fluent-gpui/commit/bf9eb9ecb092ea1a472e11b5fd905a1a99be031a), [8529dd4](https://github.com/thedancingdeveloper/fluent-gpui/commit/8529dd45ab424150e7d47ea3732e665893315e80), [916222a](https://github.com/thedancingdeveloper/fluent-gpui/commit/916222ad8256bebb0b5e812431b6a63a3f91066f), [f07254c](https://github.com/thedancingdeveloper/fluent-gpui/commit/f07254c7123a67bb1c447af27b212f0d59e3af0b))
+- **Accessibility.** Caption controls expose accessible names. Text and selection indicators have stronger contrast, and the theme supports reduced motion. ([#114](https://github.com/thedancingdeveloper/fluent-gpui/pull/114), [c557cd7](https://github.com/thedancingdeveloper/fluent-gpui/commit/c557cd752ba1f9c608afe237e2b342a4003806b1), [2a2d3b6](https://github.com/thedancingdeveloper/fluent-gpui/commit/2a2d3b6b86793b697dbbdc1a2651735de49be7e0))
+- **List sizing.** Lists, trees and tables size to their rows by default. Use DataTable::fill_height(true) to fill a pane. ([#103](https://github.com/thedancingdeveloper/fluent-gpui/pull/103), [7d1ee75](https://github.com/thedancingdeveloper/fluent-gpui/commit/7d1ee75b97d39c229de597cf624e23e38239f2b1))
 
 ### Fixed
 
-- **Application shell.** On Windows, the title strip now reports a native caption so Windows can handle drag-to-snap and double-click maximise or restore. The caption buttons retain their separate hit regions.
-
-- **Text input.** IME caret and selection offsets now follow the text being composed, including when the field already contains emoji.
-
-- **Data tables and lists.** `SelectableList` and `DataTable` no longer collapse to zero height when `max_body_height` is unset, and `Tree` no longer collapses to zero height inside an auto-height or scrolling parent. `SelectableList`, `DataTable`, and `Tree` now scope their internal `VirtualList` keys by widget id so multiple instances in the same window no longer share scroll/row state.
-- **Data tables and lists.** `DataTable::empty_message` now sets the copy shown when a `Ready` table has no rows (default "No rows") instead of switching the table to the empty state and hiding rows it was given. To force the empty state, use `.state(DataTableState::Empty(message))`.
-- **Data tables and lists.** A `DataColumn::fill(true)` column now has the same width in the `DataTable` header and body rows, so the columns after it line up; body rows previously shrank to the columns' minimum widths.
-- **Application shell.** `MenuBar` no longer draws its first top-level menu as permanently pressed: the keyboard-active trigger is highlighted only while the bar has focus (after Alt or F10) or a menu is open.
-- **Application shell.** `MenuBar` and context menus now leave 24px (was 16px) between an item's label and its shortcut hint, so long labels such as "Add torrent file…" no longer crowd the shortcut.
-- **Application shell.** `FluentApp`'s root container now sets `text_color(colors.on_neutral)` alongside the body text ramp so unstyled text inherits the active theme foreground instead of black.
+- **Windows.** The title strip exposes a native caption for drag-to-snap and double-click maximise or restore. Caption buttons keep their own hit regions. ([#114](https://github.com/thedancingdeveloper/fluent-gpui/pull/114), [c557cd7](https://github.com/thedancingdeveloper/fluent-gpui/commit/c557cd752ba1f9c608afe237e2b342a4003806b1), [31c9fcc](https://github.com/thedancingdeveloper/fluent-gpui/commit/31c9fcc2c46b00327f519b67f11977ef69ab60c9))
+- **Text input.** IME caret and selection offsets follow the composed text, including in fields containing emoji. ([#114](https://github.com/thedancingdeveloper/fluent-gpui/pull/114), [31c9fcc](https://github.com/thedancingdeveloper/fluent-gpui/commit/31c9fcc2c46b00327f519b67f11977ef69ab60c9))
+- **Linux.** Restored X11 and Wayland builds. ([#110](https://github.com/thedancingdeveloper/fluent-gpui/pull/110), [a7ba5dd](https://github.com/thedancingdeveloper/fluent-gpui/commit/a7ba5ddd84aa128a0b88b728f37a4d52767f1f21))
+- **Video shaders.** Corrected shader compilation for wgpu. ([#109](https://github.com/thedancingdeveloper/fluent-gpui/pull/109), [11ecb25](https://github.com/thedancingdeveloper/fluent-gpui/commit/11ecb2582b0c68ff1b8570ce2dda865883bd499f))
+- **Windows GNU checks.** The CI target now installs for the workspace Rust toolchain. ([#114](https://github.com/thedancingdeveloper/fluent-gpui/pull/114), [d38ad4a](https://github.com/thedancingdeveloper/fluent-gpui/commit/d38ad4a5d52016ea79ed518c110ab59a65730969))
+- **Menus.** Keyboard highlighting clears when focus leaves the menu. Long labels have more space before shortcuts. ([#104](https://github.com/thedancingdeveloper/fluent-gpui/pull/104), [a19972a](https://github.com/thedancingdeveloper/fluent-gpui/commit/a19972ad731a1b0e3080e295d0d0970a1d8f1749), [692bd39](https://github.com/thedancingdeveloper/fluent-gpui/commit/692bd390d37e0b42f97e13cf9f969b7178522271))
+- **Tables and text.** Fill columns align between headers and rows. Unstyled text inherits the active foreground colour. ([#103](https://github.com/thedancingdeveloper/fluent-gpui/pull/103), [7d1ee75](https://github.com/thedancingdeveloper/fluent-gpui/commit/7d1ee75b97d39c229de597cf624e23e38239f2b1))
 
 ## 4.0.0 - 2026-11-27
 
