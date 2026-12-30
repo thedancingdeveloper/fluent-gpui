@@ -218,8 +218,8 @@ mod tests {
                 .action(DialogAction::new("Other", |_, _, _| {}))
                 .show(ModalSize::Fit, cx);
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
         (fired, cx)
     }
 
@@ -251,7 +251,7 @@ mod tests {
     fn mouse_focus_draws_no_ring_on_dialog_controls(cx: &mut TestAppContext) {
         let (_, cx) = open(cx, true);
         cx.click_selector("dialog-action-1");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         assert_eq!(outer_ring_quads(cx), 0);
     }
 

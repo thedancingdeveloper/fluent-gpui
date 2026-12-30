@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     ops::Range,
+    rc::Rc,
     slice,
     sync::{
         Arc,
@@ -44,9 +45,9 @@ use windows::{
                 D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC,
                 D3D11_USAGE_IMMUTABLE, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer,
                 ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext,
-                ID3D11DeviceContext1, ID3D11PixelShader, ID3D11RenderTargetView,
-                ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
-                ID3DUserDefinedAnnotation,
+                ID3D11DeviceContext1, ID3D11PixelShader, ID3D11RasterizerState,
+                ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView,
+                ID3D11Texture2D, ID3D11VertexShader, ID3DUserDefinedAnnotation,
             },
             DirectComposition::{
                 DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget,
@@ -105,8 +106,7 @@ impl RenderTargetKind {
 /// Renders GPUI scenes into a window using Direct3D 11.
 pub struct D3D11Renderer {
     target: RenderTargetKind,
-    atlas: Arc<DirectXAtlas>,
-    devices: Option<DirectXRendererDevices>,
+    atlas: Rc<DirectXAtlas>,
     resources: Option<DirectXResources>,
     globals: DirectXGlobalElements,
     pipelines: DirectXRenderPipelines,
@@ -123,10 +123,13 @@ pub struct D3D11Renderer {
     /// In that case we want to discard the first frame that we draw as we got reset in the middle of a frame
     /// meaning we lost all the allocated gpu textures and scene resources.
     skip_draws: bool,
+
+    /// Declared last because dropping it flushes the context, which has to happen
+    /// after the fields above release their resources.
+    devices: Option<DirectXRendererDevices>,
 }
 
 /// Direct3D objects
-#[derive(Clone)]
 pub(crate) struct DirectXRendererDevices {
     pub(crate) adapter: IDXGIAdapter1,
     pub(crate) dxgi_factory: IDXGIFactory6,
@@ -165,6 +168,7 @@ struct DirectXRenderPipelines {
 }
 
 struct DirectXGlobalElements {
+    rasterizer: ID3D11RasterizerState,
     global_params_buffer: Option<ID3D11Buffer>,
     batch_params_buffer: Option<ID3D11Buffer>,
     sampler: Option<ID3D11SamplerState>,
@@ -230,6 +234,20 @@ impl DirectXRendererDevices {
     }
 }
 
+impl Drop for DirectXRendererDevices {
+    /// Lets D3D11 destroy the renderer's resources. The context keeps whatever it
+    /// has bound alive, and only destroys released objects at the next flush or
+    /// present, which may never come if no other window draws.
+    fn drop(&mut self) {
+        // SAFETY: the immediate context is still alive and each renderer binds
+        // its own pipeline state before drawing on this shared context.
+        unsafe {
+            self.device_context.ClearState();
+            self.device_context.Flush();
+        }
+    }
+}
+
 impl D3D11Renderer {
     pub(crate) fn new(
         hwnd: HWND,
@@ -275,7 +293,7 @@ impl D3D11Renderer {
         let devices =
             DirectXRendererDevices::new(directx_devices, !target.uses_direct_composition())
                 .context("Creating DirectX devices")?;
-        let atlas = Arc::new(DirectXAtlas::new(&devices.device, &devices.device_context));
+        let atlas = Rc::new(DirectXAtlas::new(&devices.device, &devices.device_context));
 
         let resources =
             DirectXResources::new(&devices, 1, 1, target).context("Creating DirectX resources")?;
@@ -303,7 +321,7 @@ impl D3D11Renderer {
     }
 
     /// Returns the atlas used to store sprites for this renderer.
-    pub fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+    pub fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
         self.atlas.clone()
     }
 
@@ -384,6 +402,7 @@ impl D3D11Renderer {
                 Some(slice::from_ref(&resources.render_target_view)),
                 resources.depth_stencil_view.as_ref(),
             );
+            device_context.RSSetState(&self.globals.rasterizer);
             device_context.RSSetViewports(Some(slice::from_ref(&resources.viewport)));
             device_context
                 .VSSetConstantBuffers(0, Some(slice::from_ref(&self.globals.global_params_buffer)));
@@ -425,27 +444,24 @@ impl D3D11Renderer {
     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
         let target = self.target;
 
-        unsafe {
-            #[cfg(debug_assertions)]
-            if let Some(devices) = &self.devices {
-                report_live_objects(&devices.device)
-                    .context("Failed to report live objects after device lost")
-                    .log_err();
-            }
+        #[cfg(debug_assertions)]
+        let old_device = self.devices.as_ref().map(|devices| devices.device.clone());
+        #[cfg(debug_assertions)]
+        if let Some(device) = &old_device {
+            report_live_objects(device)
+                .context("Failed to report live objects after device lost")
+                .log_err();
+        }
 
-            self.resources.take();
-            if let Some(devices) = &self.devices {
-                devices.device_context.OMSetRenderTargets(None, None);
-                devices.device_context.ClearState();
-                devices.device_context.Flush();
-                #[cfg(debug_assertions)]
-                report_live_objects(&devices.device)
-                    .context("Failed to report live objects after device lost")
-                    .log_err();
-            }
+        self.resources.take();
+        self.direct_composition.take();
+        self.devices.take();
 
-            self.direct_composition.take();
-            self.devices.take();
+        #[cfg(debug_assertions)]
+        if let Some(device) = old_device {
+            report_live_objects(&device)
+                .context("Failed to report live objects after device lost")
+                .log_err();
         }
 
         let devices =
@@ -591,13 +607,13 @@ impl D3D11Renderer {
     /// the window need never be shown or visible (the macOS headless path
     /// goes through MetalRenderer; this is the Windows analogue). Draws into
     /// the existing render target, copies it into a `D3D11_USAGE_STAGING`
-    /// texture, maps it, and converts BGRA to RGBA.
+    /// texture, and reads back its BGRA pixels.
     #[cfg(feature = "test-support")]
     pub fn render_to_image(
         &mut self,
         scene: &Scene,
         background_appearance: WindowBackgroundAppearance,
-    ) -> Result<image::RgbaImage> {
+    ) -> Result<gpui::BgraImage> {
         // A pending device-lost recovery (`skip_draws`) leaves the atlas holding
         // tile references from the previous device; drawing before the forced
         // re-render rebuilds them panics in `DirectXAtlasTextures::texture`.
@@ -606,12 +622,15 @@ impl D3D11Renderer {
             "render_to_image unavailable while recovering from a lost device"
         );
         self.render(scene, clear_color(background_appearance))?;
-        self.read_render_target()
+        self.read_render_target(background_appearance)
     }
 
-    /// Copies the render target into a CPU-readable texture and returns it as RGBA.
+    /// Copies the render target into a CPU-readable texture and returns it as BGRA.
     #[cfg(any(test, feature = "headless-renderer"))]
-    pub(crate) fn read_render_target(&self) -> Result<image::RgbaImage> {
+    pub(crate) fn read_render_target(
+        &self,
+        background: WindowBackgroundAppearance,
+    ) -> Result<gpui::BgraImage> {
         let devices = self.devices.as_ref().context("devices missing")?;
         let device = &devices.device;
         let context = &devices.device_context;
@@ -662,12 +681,11 @@ impl D3D11Renderer {
             }
             context.Unmap(&staging, 0);
         }
-        // The render target is BGRA; image::RgbaImage expects RGBA.
-        for px in pixels.chunks_exact_mut(4) {
-            px.swap(0, 2);
+        if background == WindowBackgroundAppearance::Opaque {
+            gpui::BgraImage::from_bgra(width, height, pixels)
+        } else {
+            gpui::BgraImage::from_premultiplied_bgra(width, height, pixels)
         }
-        image::RgbaImage::from_raw(width, height, pixels)
-            .context("Failed to build RgbaImage from staging readback")
     }
 
     fn set_viewport_depth_range(&self, minimum_depth: f32, maximum_depth: f32) -> Result<()> {
@@ -1141,7 +1159,6 @@ impl DirectXResources {
             depth_stencil_view,
             viewport,
         ) = create_resources(devices, swap_chain.as_ref(), width, height)?;
-        set_rasterizer_state(&devices.device, &devices.device_context)?;
 
         Ok(Self {
             swap_chain,
@@ -1177,7 +1194,7 @@ impl DirectXResources {
 }
 
 impl DirectXRenderPipelines {
-    pub fn new(device: &ID3D11Device) -> Result<Self> {
+    fn new(device: &ID3D11Device) -> Result<Self> {
         let shadow_pipeline = PipelineState::new(
             device,
             "shadow_pipeline",
@@ -1255,7 +1272,7 @@ impl DirectXRenderPipelines {
 }
 
 impl DirectComposition {
-    pub fn new(dxgi_device: &IDXGIDevice, hwnd: HWND) -> Result<Self> {
+    fn new(dxgi_device: &IDXGIDevice, hwnd: HWND) -> Result<Self> {
         let comp_device = get_comp_device(dxgi_device)?;
         let comp_target = unsafe { comp_device.CreateTargetForHwnd(hwnd, false) }?;
         let comp_visual = unsafe { comp_device.CreateVisual() }?;
@@ -1267,7 +1284,7 @@ impl DirectComposition {
         })
     }
 
-    pub fn set_swap_chain(&self, swap_chain: &IDXGISwapChain1) -> Result<()> {
+    fn set_swap_chain(&self, swap_chain: &IDXGISwapChain1) -> Result<()> {
         unsafe {
             self.comp_visual.SetContent(swap_chain)?;
             self.comp_target.SetRoot(&self.comp_visual)?;
@@ -1278,7 +1295,7 @@ impl DirectComposition {
 }
 
 impl DirectXGlobalElements {
-    pub fn new(device: &ID3D11Device) -> Result<Self> {
+    fn new(device: &ID3D11Device) -> Result<Self> {
         let global_params_buffer = create_constant_buffer::<GlobalParams>(device)?;
         let batch_params_buffer = create_constant_buffer::<BatchParams>(device)?;
 
@@ -1318,6 +1335,7 @@ impl DirectXGlobalElements {
         };
 
         Ok(Self {
+            rasterizer: create_rasterizer_state(device)?,
             global_params_buffer,
             batch_params_buffer,
             sampler,
@@ -1782,7 +1800,7 @@ fn create_depth_stencil_texture_and_view(
 }
 
 #[inline]
-fn set_rasterizer_state(device: &ID3D11Device, device_context: &ID3D11DeviceContext) -> Result<()> {
+fn create_rasterizer_state(device: &ID3D11Device) -> Result<ID3D11RasterizerState> {
     let desc = D3D11_RASTERIZER_DESC {
         FillMode: D3D11_FILL_SOLID,
         CullMode: D3D11_CULL_NONE,
@@ -1795,13 +1813,10 @@ fn set_rasterizer_state(device: &ID3D11Device, device_context: &ID3D11DeviceCont
         MultisampleEnable: true.into(),
         AntialiasedLineEnable: false.into(),
     };
-    let rasterizer_state = unsafe {
-        let mut state = None;
-        device.CreateRasterizerState(&desc, Some(&mut state))?;
-        state.unwrap()
-    };
-    unsafe { device_context.RSSetState(&rasterizer_state) };
-    Ok(())
+    let mut state = None;
+    // SAFETY: the descriptor and output slot are valid for the duration of the call.
+    unsafe { device.CreateRasterizerState(&desc, Some(&mut state))? };
+    state.context("Creating rasterizer state returned no state")
 }
 
 // https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_blend_desc

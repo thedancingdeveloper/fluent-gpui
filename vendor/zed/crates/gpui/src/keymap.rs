@@ -133,6 +133,20 @@ impl Keymap {
         })
     }
 
+    /// Returns bindings that dispatch this action in the given context, in registration order.
+    pub fn bindings_for_action_in_context<'a>(
+        &'a self,
+        action: &'a dyn Action,
+        context: &'a [KeyContext],
+    ) -> impl DoubleEndedIterator<Item = &'a KeyBinding> {
+        self.bindings_for_action(action).filter(move |binding| {
+            self.bindings_for_input(binding.keystrokes(), context)
+                .0
+                .first()
+                .is_some_and(|winner| winner.action().partial_eq(action))
+        })
+    }
+
     /// Returns all bindings that might match the input without checking context. The bindings
     /// returned in precedence order (reverse of the order they were added to the keymap).
     pub fn all_bindings_for_input(&self, input: &[Keystroke]) -> Vec<KeyBinding> {
@@ -1122,6 +1136,28 @@ mod tests {
         ];
         let (dispatched, _) = keymap.bindings_for_input(&typed_then_a, &[]);
         assert!(dispatched.is_empty());
+    }
+
+    #[test]
+    fn typed_characters_match_bindings_without_the_modifiers_that_produced_them() {
+        for (typed, binding, matches) in [
+            // Option or Alt types a character.
+            ("alt-s->ß", "ß", true),
+            // AltGr is reported as ctrl-alt.
+            ("ctrl-alt-q->@", "@", true),
+            ("ctrl-alt-q->@", "ctrl-@", false),
+            ("ctrl-alt-q->@", "ctrl-alt-q", true),
+            // Without Alt, Control is part of the shortcut.
+            ("ctrl-;->ö", "ctrl-ö", true),
+            ("ctrl-;->ö", "ö", false),
+            ("ctrl-;->ö", "ctrl-;", true),
+            ("cmd-;->ö", "cmd-ö", true),
+            ("cmd-;->ö", "ö", false),
+        ] {
+            let typed = [Keystroke::parse(typed).unwrap()];
+            let matched = KeyBinding::new(binding, ActionAlpha {}, None).match_keystrokes(&typed);
+            assert_eq!(matched, matches.then_some(false), "{typed:?} {binding}");
+        }
     }
 
     fn describe_bindings(bindings: &[KeyBinding]) -> Vec<(String, &'static str)> {

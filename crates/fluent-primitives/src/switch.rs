@@ -226,8 +226,8 @@ mod tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     #[gpui::test]
@@ -235,7 +235,7 @@ mod tests {
         let (host, cx) = open(cx, false);
         cx.click_selector("switch");
         assert!(host.read_with(cx, |host, _| host.on));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         press(cx, "enter");
         assert!(!host.read_with(cx, |host, _| host.on));
         press(cx, "space");
@@ -309,10 +309,9 @@ mod tests {
                 }))
             });
             // Let the slide animation run to its end position.
-            cx.executor()
-                .advance_clock(std::time::Duration::from_millis(600));
-            cx.run_until_parked();
-            cx.update(|window, app| window.draw(app).clear(app));
+            cx.advance_clock(std::time::Duration::from_millis(600));
+            cx.run_until_parked_with_frame();
+            cx.update(|window, app| window.draw(app));
             let track = cx.selector_bounds("sw").expect("track painted");
             let knob = cx.selector_bounds("switch-knob").expect("knob painted");
             let left = f32::from(knob.left() - track.left());

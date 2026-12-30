@@ -115,7 +115,7 @@ mod tests {
     fn below_start_sits_under_the_trigger(cx: &mut TestAppContext) {
         let (_, cx) =
             open_fluent_test_window(cx, |_, _| Host(FlyoutPlacement::BelowStart, TRIGGER));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let f = cx.selector_bounds("fly").unwrap();
         assert!(near(f.origin.x, TRIGGER.origin.x));
         assert!(near(f.origin.y, TRIGGER.bottom_left().y));
@@ -125,7 +125,7 @@ mod tests {
     fn right_start_sits_beside_the_trigger(cx: &mut TestAppContext) {
         let (_, cx) =
             open_fluent_test_window(cx, |_, _| Host(FlyoutPlacement::RightStart, TRIGGER));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let f = cx.selector_bounds("fly").unwrap();
         assert!(near(f.origin.x, TRIGGER.top_right().x));
         assert!(near(f.origin.y, TRIGGER.origin.y));
@@ -135,7 +135,7 @@ mod tests {
     fn snaps_back_inside_the_window(cx: &mut TestAppContext) {
         let far = Bounds::new(point(px(5000.), px(5000.)), size(px(40.), px(40.)));
         let (_, cx) = open_fluent_test_window(cx, |_, _| Host(FlyoutPlacement::BelowStart, far));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let f = cx.selector_bounds("fly").unwrap();
         let window = cx.update(|window, _| window.viewport_size());
         assert!(f.origin.x + f.size.width <= window.width);

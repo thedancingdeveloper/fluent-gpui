@@ -1,13 +1,13 @@
+#![doc = include_str!("../README.md")]
+
 mod async_body;
 
-use anyhow::Result;
 pub use async_body::{AsyncBody, Inner, Json};
 pub use http::{self, Method, Request, Response, StatusCode, Uri, request::Builder};
 use http::{HeaderName, HeaderValue};
 
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
-use serde::Serialize;
 #[cfg(feature = "test-support")]
 use std::{any::type_name, fmt};
 use std::{ops::Deref, sync::Arc, time::Duration};
@@ -274,64 +274,6 @@ impl HttpClientWithUrl {
     pub fn build_url(&self, path: &str) -> String {
         format!("{}{}", self.base_url(), path)
     }
-
-    /// Builds a Zed API URL using the given path.
-    pub fn build_zed_api_url(&self, path: &str, query: &[(&str, &str)]) -> Result<Url> {
-        let base_url = self.base_url();
-        let base_api_url = match base_url.as_ref() {
-            "https://zed.dev" => "https://api.zed.dev",
-            "https://staging.zed.dev" => "https://api-staging.zed.dev",
-            "http://localhost:3000" => "http://localhost:8080",
-            other => other,
-        };
-
-        Ok(Url::parse_with_params(
-            &format!("{}{}", base_api_url, path),
-            query,
-        )?)
-    }
-
-    /// Builds a Zed Cloud URL using the given path.
-    pub fn build_zed_cloud_url(&self, path: &str) -> Result<Url> {
-        let base_url = self.base_url();
-        let base_api_url = match base_url.as_ref() {
-            "https://zed.dev" => "https://cloud.zed.dev",
-            "https://staging.zed.dev" => "https://cloud.zed.dev",
-            "http://localhost:3000" => "http://localhost:8787",
-            other => other,
-        };
-
-        Ok(Url::parse(&format!("{}{}", base_api_url, path))?)
-    }
-
-    /// Builds a Zed Cloud URL using the given path and query params.
-    pub fn build_zed_cloud_url_with_query(&self, path: &str, query: impl Serialize) -> Result<Url> {
-        let base_url = self.base_url();
-        let base_api_url = match base_url.as_ref() {
-            "https://zed.dev" => "https://cloud.zed.dev",
-            "https://staging.zed.dev" => "https://cloud.zed.dev",
-            "http://localhost:3000" => "http://localhost:8787",
-            other => other,
-        };
-        let query = serde_urlencoded::to_string(&query)?;
-        Ok(Url::parse(&format!("{}{}?{}", base_api_url, path, query))?)
-    }
-
-    /// Builds a Zed LLM URL using the given path.
-    pub fn build_zed_llm_url(&self, path: &str, query: &[(&str, &str)]) -> Result<Url> {
-        let base_url = self.base_url();
-        let base_api_url = match base_url.as_ref() {
-            "https://zed.dev" => "https://cloud.zed.dev",
-            "https://staging.zed.dev" => "https://llm-staging.zed.dev",
-            "http://localhost:3000" => "http://localhost:8787",
-            other => other,
-        };
-
-        Ok(Url::parse_with_params(
-            &format!("{}{}", base_api_url, path),
-            query,
-        )?)
-    }
 }
 
 impl Deref for HttpClientWithUrl {
@@ -366,25 +308,32 @@ impl HttpClient for HttpClientWithUrl {
 }
 
 pub fn read_proxy_from_env() -> Option<Url> {
-    const ENV_VARS: &[&str] = &[
+    proxy_from_env(|name| std::env::var(name).ok())
+}
+
+fn proxy_from_env(get: impl Fn(&str) -> Option<String>) -> Option<Url> {
+    [
         "ALL_PROXY",
         "all_proxy",
         "HTTPS_PROXY",
         "https_proxy",
         "HTTP_PROXY",
         "http_proxy",
-    ];
-
-    ENV_VARS
-        .iter()
-        .find_map(|var| std::env::var(var).ok())
-        .and_then(|env| env.parse().ok())
+    ]
+    .into_iter()
+    .filter_map(get)
+    .find_map(|value| value.parse().ok())
 }
 
 pub fn read_no_proxy_from_env() -> Option<String> {
-    const ENV_VARS: &[&str] = &["NO_PROXY", "no_proxy"];
+    no_proxy_from_env(|name| std::env::var(name).ok())
+}
 
-    ENV_VARS.iter().find_map(|var| std::env::var(var).ok())
+fn no_proxy_from_env(get: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["NO_PROXY", "no_proxy"]
+        .into_iter()
+        .filter_map(get)
+        .find(|value| !value.trim().is_empty())
 }
 
 pub struct BlockedHttpClient;
@@ -515,5 +464,43 @@ impl HttpClient for FakeHttpClient {
 
     fn as_fake(&self) -> &FakeHttpClient {
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proxy_uses_first_parseable_url() {
+        let proxy = proxy_from_env(|name| {
+            let value = match name {
+                "ALL_PROXY" => "",
+                "all_proxy" => "  ",
+                "HTTPS_PROXY" => "not a URL",
+                "https_proxy" => "http://first.example",
+                "HTTP_PROXY" => "http://second.example",
+                _ => return None,
+            };
+            Some(value.to_owned())
+        });
+        assert_eq!(
+            proxy.as_ref().map(Url::as_str),
+            Some("http://first.example/")
+        );
+        assert!(proxy_from_env(|_| Some("invalid".to_owned())).is_none());
+    }
+
+    #[test]
+    fn no_proxy_uses_first_nonblank_list() {
+        for (upper, expected) in [("", "localhost"), ("  ", "localhost"), ("::1", "::1")] {
+            let value = no_proxy_from_env(|name| match name {
+                "NO_PROXY" => Some(upper.to_owned()),
+                "no_proxy" => Some("localhost".to_owned()),
+                _ => None,
+            });
+            assert_eq!(value.as_deref(), Some(expected));
+        }
+        assert!(no_proxy_from_env(|_| Some(String::new())).is_none());
     }
 }

@@ -5,8 +5,11 @@ edition = "2024"
 publish = false
 license = "Apache-2.0"
 repository = "https://github.com/zed-industries/gpui"
+homepage = "https://gpui.rs"
+keywords = ["gpui", "macros", "derive"]
+categories = ["development-tools::procedural-macro-helpers"]
 readme = "README.md"
-description = "Macros used by gpui"
+description = "Procedural macros and derives for the GPUI framework"
 
 [features]
 inspector = []
@@ -25,3 +28,8 @@ syn = { default-features = true, features = ["proc-macro", "full", "extra-traits
 
 [dev-dependencies]
 gpui = { path = "../gpui", default-features = false, features = ["inspector", "test-support"] }
+trybuild = "1.0.128"
+
+[package.metadata.cargo-shear]
+# Compiled by trybuild from tests/ui.rs.
+ignored-paths = ["tests/ui/*/*.rs"]

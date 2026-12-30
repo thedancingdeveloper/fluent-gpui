@@ -36,7 +36,7 @@ pub fn open_fluent_test_window<V: gpui::Render>(
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
 ) -> (Entity<V>, &mut VisualTestContext) {
     init_fluent_test(cx);
-    cx.add_window_view(build)
+    cx.add_borrowed_window_view(build)
 }
 
 /// Interaction helpers for a [`VisualTestContext`]: type keys, click an
@@ -130,9 +130,9 @@ pub trait FluentInteractionExt {
 impl FluentInteractionExt for VisualTestContext {
     fn accessibility_snapshot(&mut self) -> Vec<String> {
         self.simulate_accessibility_activation();
-        self.run_until_parked();
+        self.run_until_parked_with_frame();
         let json = self.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.debug_a11y_tree_json()
         });
         let tree: serde_json::Value = serde_json::from_str(
@@ -165,6 +165,7 @@ impl FluentInteractionExt for VisualTestContext {
     }
 
     fn click_selector(&mut self, selector: &'static str) {
+        self.run_until_parked_with_frame();
         let bounds = self
             .debug_bounds(selector)
             .unwrap_or_else(|| panic!("no element with debug selector {selector:?} was painted"));
@@ -174,7 +175,7 @@ impl FluentInteractionExt for VisualTestContext {
     fn click_at(&mut self, position: Point<Pixels>, button: MouseButton, modifiers: Modifiers) {
         self.simulate_mouse_down(position, button, modifiers);
         self.simulate_mouse_up(position, button, modifiers);
-        self.run_until_parked();
+        self.run_until_parked_with_frame();
     }
 
     fn is_focused(&mut self, handle: &FocusHandle) -> bool {
@@ -387,7 +388,7 @@ impl FluentAssertExt for VisualTestContext {
     fn assert_tab_order(&mut self, order: &[&FocusHandle]) {
         let Some(first) = order.first() else { return };
         self.update(|window, cx| window.focus(first, cx));
-        self.run_until_parked();
+        self.run_until_parked_with_frame();
         for (i, handle) in order.iter().enumerate() {
             assert!(
                 self.is_focused(handle),
@@ -424,7 +425,7 @@ impl FluentAssertExt for VisualTestContext {
             LayoutDirection::set(cx, direction);
             window.refresh();
         });
-        self.run_until_parked();
+        self.run_until_parked_with_frame();
     }
 
     #[track_caller]

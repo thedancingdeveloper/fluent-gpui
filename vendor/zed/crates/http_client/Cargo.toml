@@ -5,15 +5,17 @@ edition = "2024"
 publish = false
 license = "Apache-2.0"
 repository = "https://github.com/zed-industries/gpui"
+homepage = "https://gpui.rs"
+keywords = ["gpui", "http", "client"]
+categories = ["web-programming::http-client"]
 readme = "README.md"
-description = "A HTTP client library for Zed and GPUI"
+description = "HTTP client abstractions for GPUI"
 
 [features]
 test-support = ["dep:log"]
 
 [lib]
 path = "src/http_client.rs"
-test = false
 doctest = false
 
 [dependencies]
@@ -23,8 +25,7 @@ futures = { version = "0.3.34" }
 http-body = { version = "1.0" }
 http = { version = "1.1" }
 log = { default-features = false, features = ["std"], version = "0.4", optional = true }
-parking_lot = { version = "0.12.1" }
+parking_lot = { version = "0.13.0" }
 serde = { features = ["rc"], version = "1.0" }
 serde_json = { features = ["preserve_order", "raw_value"], version = "1.0.144" }
-serde_urlencoded = { version = "0.7" }
 url = { version = "2.2" }

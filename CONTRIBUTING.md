@@ -45,8 +45,8 @@ The gallery is the visual regression matrix; see [docs/gallery.md](docs/gallery.
 
 ## Checks
 
-Run these before you open a pull request. CI runs the same checks on Linux and
-Windows.
+Run these before you open a pull request. Pull requests run Linux tests and a Windows cross-check. Native Windows tests
+run in the merge queue, on main and on manual CI runs.
 
 ```sh
 cargo fmt --all -- --check
@@ -55,6 +55,18 @@ cargo test --workspace
 python3 scripts/check-layering.py
 scripts/check-zed-rev.sh
 ```
+
+To reproduce the Windows cross-check on Debian or Ubuntu, run
+
+```sh
+sudo apt-get install gcc-mingw-w64-x86-64
+rustup target add x86_64-pc-windows-gnu
+rustup component add clippy
+cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
+```
+
+The cross-check uses placeholder shaders. Native Windows builds compile HLSL
+with the Windows SDK and are still needed to validate DirectX rendering.
 
 - `cargo test` includes in-process GPUI tests, which run on GPUI's test platform
   and need no display. `fluent-test-utils` has helpers for them, including
@@ -149,3 +161,11 @@ code under a licence that is not compatible with Apache-2.0, such as GPL or AGPL
 
 How maintainers land changes, pull upstream Zed and cut releases:
 [docs/maintainers/contributing-internal.md](docs/maintainers/contributing-internal.md).
+
+### Monthly upstream pull
+
+Use the standalone [GPUI source](https://github.com/zed-industries/gpui)
+and the [monthly checklist](docs/maintainers/contributing-internal.md#4-monthly-upstream-pull).
+Start with the recorded revision in [UPSTREAM.md](vendor/zed/UPSTREAM.md).
+Keep the pull in its own batch and record each patch conflict, the test
+comparison and any gaps in these instructions.

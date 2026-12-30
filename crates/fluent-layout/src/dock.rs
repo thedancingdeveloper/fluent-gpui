@@ -377,7 +377,7 @@ mod tests {
     fn dock_header_is_chrome_height(cx: &mut TestAppContext) {
         let (_dock, cx) =
             open_fluent_test_window(cx, |_, cx| DockPanel::new(cx, DockPosition::Left, "Files"));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let header = cx.selector_bounds("dock-header").expect("dock header");
         assert_eq!(f32::from(header.size.height), 32.0, "dock header height");
     }

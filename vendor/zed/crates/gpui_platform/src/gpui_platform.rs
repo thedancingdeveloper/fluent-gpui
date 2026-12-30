@@ -1,5 +1,4 @@
-//! Convenience crate that re-exports GPUI's platform traits and the
-//! `current_platform` constructor so consumers don't need `#[cfg]` gating.
+#![doc = include_str!("../README.md")]
 
 pub use gpui::Platform;
 
@@ -10,13 +9,24 @@ use std::rc::Rc;
 
 /// Returns a background executor for the current platform.
 pub fn background_executor() -> gpui::BackgroundExecutor {
-    current_platform(true).background_executor()
+    current_platform(true)
+        .foreground_executor()
+        .background_executor()
 }
 
 pub fn application() -> gpui::Application {
     gpui::Application::with_platform(current_platform(false))
 }
 
+/// Returns an app that runs without a display server or GPU.
+///
+/// On Linux, FreeBSD, illumos, macOS and Windows, its windows lay out, shape text and run frames on
+/// a timer, but show nothing and receive no input from the system. Send them input with
+/// [`gpui::Window::dispatch_event`]. iOS and the web have no headless mode and open real windows.
+///
+/// On Linux and FreeBSD, enable the `text-system`, `wayland` or `x11` feature to shape text. Without
+/// them, every character has the same width. illumos supports only headless apps: enable
+/// `text-system` there, not `wayland` or `x11`.
 pub fn headless() -> gpui::Application {
     gpui::Application::with_platform(current_platform(true))
 }
@@ -27,7 +37,7 @@ pub fn headless() -> gpui::Application {
 /// display server. Set another initial mode with [`gpui::Application::with_windowing`], and
 /// switch later with [`gpui::App::request_windowing`].
 #[cfg(all(
-    any(target_os = "linux", target_os = "freebsd"),
+    any(target_os = "linux", target_os = "freebsd", target_os = "illumos"),
     not(target_env = "ohos")
 ))]
 pub fn linux(allowed_modes: gpui::WindowingModes) -> gpui::Application {
@@ -67,7 +77,7 @@ pub fn current_platform(headless: bool) -> Rc<dyn Platform> {
                 .expect("failed to initialize Windows platform"),
         ),
         all(
-            any(target_os = "linux", target_os = "freebsd"),
+            any(target_os = "linux", target_os = "freebsd", target_os = "illumos"),
             not(target_env = "ohos")
         ) => gpui_platform_linux::current_platform(headless),
         target_family = "wasm" => {
@@ -77,6 +87,28 @@ pub fn current_platform(headless: bool) -> Rc<dyn Platform> {
                 gpui_platform_web::WebBackendPreference::Auto,
             ))
         },
+    }
+}
+
+/// Returns a platform for `gpui::VisualTestAppContext`, which opens native windows without
+/// running the platform's event loop.
+///
+/// # Panics
+///
+/// Panics if this process can't show windows, for example without a Wayland or X11 display on
+/// Linux and FreeBSD. Always panics on illumos, which only supports headless apps.
+#[cfg(all(feature = "test-support", not(target_family = "wasm")))]
+pub fn visual_test_platform() -> Rc<dyn Platform> {
+    cfg_select! {
+        target_os = "windows" => Rc::new(
+            gpui_platform_windows::WindowsPlatform::connected_for_visual_test()
+                .expect("failed to initialize Windows platform"),
+        ),
+        all(
+            any(target_os = "linux", target_os = "freebsd", target_os = "illumos"),
+            not(target_env = "ohos")
+        ) => gpui_platform_linux::visual_test_platform(),
+        _ => current_platform(false),
     }
 }
 
@@ -93,8 +125,7 @@ pub fn bench_text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
 /// Returns a new instance of the current platform's real text system, built without a
 /// [`Platform`].
 ///
-/// Headless platforms may shape no text, and the macOS platform can only be created on the main
-/// thread, so tests and benchmarks that exercise text shaping use this instead of
+/// The macOS platform can only be created on the main thread, so tests and benchmarks that exercise text shaping use this instead of
 /// `current_platform(true).text_system()`.
 #[cfg(feature = "text-system")]
 pub fn current_text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
@@ -123,115 +154,5 @@ pub fn current_headless_renderer() -> anyhow::Result<Option<Box<dyn gpui::Platfo
             gpui_platform_windows::D3D11HeadlessRenderer::new()?,
         ))),
         _ => Ok(None),
-    }
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-    use super::*;
-    use gpui::{AppContext, Empty, VisualTestAppContext};
-    use std::cell::RefCell;
-    use std::time::Duration;
-
-    // Note: All VisualTestAppContext tests are ignored by default because they require
-    // the macOS main thread. Standard Rust tests run on worker threads, which causes
-    // SIGABRT when interacting with macOS AppKit/Cocoa APIs.
-    //
-    // To run these tests, use:
-    // cargo test -p gpui visual_test_context -- --ignored --test-threads=1
-
-    #[test]
-    #[ignore] // Requires macOS main thread
-    fn test_foreground_tasks_run_with_run_until_parked() {
-        let mut cx = VisualTestAppContext::new(current_platform(false));
-
-        let task_ran = Rc::new(RefCell::new(false));
-
-        // Spawn a foreground task via the App's spawn method
-        // This should use our TestDispatcher, not the MacDispatcher
-        {
-            let task_ran = task_ran.clone();
-            cx.update(|cx| {
-                cx.spawn(async move |_| {
-                    *task_ran.borrow_mut() = true;
-                })
-                .detach();
-            });
-        }
-
-        // The task should not have run yet
-        assert!(!*task_ran.borrow());
-
-        // Run until parked should execute the foreground task
-        cx.run_until_parked();
-
-        // Now the task should have run
-        assert!(*task_ran.borrow());
-    }
-
-    #[test]
-    #[ignore] // Requires macOS main thread
-    fn test_advance_clock_triggers_delayed_tasks() {
-        let mut cx = VisualTestAppContext::new(current_platform(false));
-
-        let task_ran = Rc::new(RefCell::new(false));
-
-        // Spawn a task that waits for a timer
-        {
-            let task_ran = task_ran.clone();
-            let executor = cx.background_executor.clone();
-            cx.update(|cx| {
-                cx.spawn(async move |_| {
-                    executor.timer(Duration::from_millis(500)).await;
-                    *task_ran.borrow_mut() = true;
-                })
-                .detach();
-            });
-        }
-
-        // Run until parked - the task should be waiting on the timer
-        cx.run_until_parked();
-        assert!(!*task_ran.borrow());
-
-        // Advance clock past the timer duration
-        cx.advance_clock(Duration::from_millis(600));
-
-        // Now the task should have completed
-        assert!(*task_ran.borrow());
-    }
-
-    #[test]
-    #[ignore] // Requires macOS main thread - window creation fails on test threads
-    fn test_window_spawn_uses_test_dispatcher() {
-        let mut cx = VisualTestAppContext::new(current_platform(false));
-
-        let task_ran = Rc::new(RefCell::new(false));
-
-        let window = cx
-            .open_offscreen_window_default(|_, cx| cx.new(|_| Empty))
-            .expect("Failed to open window");
-
-        // Spawn a task via window.spawn - this is the critical test case
-        // for tooltip behavior, as tooltips use window.spawn for delayed show
-        {
-            let task_ran = task_ran.clone();
-            cx.update_window(window.into(), |_, window, cx| {
-                window
-                    .spawn(cx, async move |_| {
-                        *task_ran.borrow_mut() = true;
-                    })
-                    .detach();
-            })
-            .ok();
-        }
-
-        // The task should not have run yet
-        assert!(!*task_ran.borrow());
-
-        // Run until parked should execute the foreground task spawned via window
-        cx.run_until_parked();
-
-        // Now the task should have run
-        assert!(*task_ran.borrow());
     }
 }

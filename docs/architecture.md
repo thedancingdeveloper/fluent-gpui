@@ -67,17 +67,12 @@ that predates the vendored-gpui 3.x line. Do not mix the two; use git tags.
 - Every tag has a [CHANGELOG.md](../CHANGELOG.md) entry with migration notes for
   anything breaking. Read it before bumping.
 
-## Feature flags
+## Renderer support
 
-Renderer additions sit behind Cargo features so the default build stays close
-to upstream GPUI:
-
-| Feature | Gives you | When off |
-|---------|-----------|----------|
-| `backdrop-blur` | `backdrop_blur(radius, tint)` acrylic-style backgrounds | Fluent surfaces fall back to a solid, tinted fill of the same colour. No error, no API change |
-
-Enable a feature on the crate that exposes it, for example
-`fluent-core = { git = "...", tag = "...", features = ["backdrop-blur"] }`.
+The workspace builds video support into the Windows and Linux renderers.
+The current `fluent-core` manifest has no `backdrop-blur` feature. Use
+theme surface colours for solid backgrounds. Check the manifest at the
+pinned release when maintaining an older application.
 
 ## Toolchain and Linux build dependencies
 

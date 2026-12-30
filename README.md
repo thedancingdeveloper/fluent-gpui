@@ -37,7 +37,8 @@ web.
   helps write in-process UI tests.
 - **Native integration surfaces.** A video surface, a terminal grid and view,
   and file pickers, with [documented contracts](docs/consumer-contracts.md).
-- **A vendored GPUI.** A filtered snapshot of upstream Zed `main` is vendored,
+- **A vendored GPUI.** The workspace vendors a filtered snapshot of
+  [GPUI](https://github.com/zed-industries/gpui),
   so every release builds against one known GPUI.
 
 ## Install
@@ -449,16 +450,16 @@ Plainly:
 
 - Everything is built and tested on Windows and Linux in CI, including
   in-process GPUI tests. Screenshots are captured headlessly on Linux.
-- On Linux the example apps have been launched under a headless Wayland
-  compositor with software rendering. Runs on real GPU hardware and on a full
+- On Linux the gallery and form have run under Xvfb and nested Weston
+  with software rendering. Runs on real GPU hardware and on a full
   X11 desktop session are still outstanding.
-- On Windows the examples launch and the window states (minimise, maximise,
-  restore, move, resize) behave on a real desktop. Rendered output could not be
-  captured automatically, and pointer snap gestures and DirectX device-loss
-  recovery have not been exercised.
-- The video surface and backdrop blur are applied on both platforms but not yet
-  validated at runtime. Without the `backdrop-blur` feature, blur surfaces fall
-  back to a solid tinted fill.
+- On Windows the gallery displayed video and terminal text on DirectX 11
+  after resize, maximise, restore and process-local device invalidation.
+  Native caption and Snap Layouts hit regions passed the
+  [Windows checks](docs/maintainers/windows-runtime-validation.md).
+  Physical edge dragging and hardware device removal remain unverified.
+- The current workspace dropped the optional backdrop-blur patch. Use the
+  theme surface colours for solid backgrounds.
 - Screen reader testing is not yet part of the published validation record.
 
 Details and the full list of known gaps:

@@ -577,7 +577,7 @@ mod tests {
         cx.update(|_, cx| {
             MessageDialog::new("T", "body").show(ModalSize::Fixed(400., 180.), cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(stack_len(cx), 1);
         cx.update(|_, cx| assert!(!ModalStack::is_empty(cx)));
         cx.click_selector("message-dialog-ok");
@@ -591,7 +591,7 @@ mod tests {
             MessageDialog::new("one", "a").show(ModalSize::Fixed(400., 180.), cx);
             MessageDialog::new("two", "b").show(ModalSize::Fixed(400., 180.), cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(stack_len(cx), 2);
         cx.click_at(point(px(2.), px(2.)), MouseButton::Left, Modifiers::none());
         assert_eq!(stack_len(cx), 1);
@@ -603,7 +603,7 @@ mod tests {
         cx.update(|_, cx| {
             MessageDialog::new("T", "body").show(ModalSize::Fixed(400., 180.), cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let b = cx.update(|w, _| w.viewport_size());
         let centre = point(b.width / 2., b.height / 2.);
         cx.click_at(centre, MouseButton::Left, Modifiers::none());
@@ -619,7 +619,7 @@ mod tests {
         cx.update(|_, cx| {
             MessageDialog::new("T", "body").show(ModalSize::Fixed(400., 180.), cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         // The button lies under the backdrop's top-left corner.
         cx.click_at(
             point(px(50.), px(50.)),
@@ -642,7 +642,7 @@ mod tests {
                 .on_cancel(move |_| b.set(b.get() + 1))
                 .show(cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.click_selector("modal-confirm");
         assert_eq!((confirmed.get(), cancelled.get()), (1, 0));
         assert_eq!(stack_len(cx), 0);
@@ -652,7 +652,7 @@ mod tests {
     fn dialog_close_button_dismisses(cx: &mut TestAppContext) {
         let (_, cx) = root(cx);
         cx.update(|_, cx| Dialog::new("D").show(ModalSize::Fit, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(stack_len(cx), 1);
         cx.click_selector("dialog-dismiss");
         assert_eq!(stack_len(cx), 0);
@@ -668,7 +668,7 @@ mod tests {
                 .action(DialogAction::new("Go", move |_, _, _| f.set(f.get() + 1)).primary(true))
                 .show(ModalSize::Fit, cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.click_selector("dialog-action-0");
         assert_eq!(fired.get(), 1);
         assert_eq!(stack_len(cx), 1, "an action does not itself dismiss");
@@ -691,7 +691,7 @@ mod tests {
         cx.assert_focused(&opener);
 
         cx.update(|_, cx| Dialog::new("D").show(ModalSize::Fit, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.assert_not_focused(&opener);
         cx.type_keys("escape");
 
@@ -714,7 +714,7 @@ mod tests {
         let opener = root.read_with(cx, |root, _| root.opener.clone());
         cx.update(|window, cx| window.focus(&opener, cx));
         cx.update(|_, cx| Dialog::new("D").show(ModalSize::Fit, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
 
         cx.assert_keys_yield("tab shift-tab", |cx| cx.is_focused(&opener), false);
         assert_eq!(stack_len(cx), 1);
@@ -727,7 +727,7 @@ mod tests {
     fn non_dismissible_dialog_has_no_close_button(cx: &mut TestAppContext) {
         let (_, cx) = root(cx);
         cx.update(|_, cx| Dialog::new("D").dismissible(false).show(ModalSize::Fit, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.selector_bounds("dialog-dismiss").is_none());
     }
 
@@ -749,7 +749,7 @@ mod tests {
             Dialog::new("one").show(ModalSize::Fit, cx);
             Dialog::new("two").show(ModalSize::Fit, cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(stack_len(cx), 2);
 
         cx.type_keys("escape");
@@ -770,7 +770,7 @@ mod tests {
                 .dismissible(false)
                 .show(ModalSize::Fit, cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.type_keys("escape");
         assert_eq!(stack_len(cx), 2);
         cx.click_at(point(px(2.), px(2.)), MouseButton::Left, Modifiers::none());
@@ -792,8 +792,8 @@ mod tests {
                 }
                 MessageDialog::new("About App", "Version 1.0").show(ModalSize::Fit, app);
             });
-            cx.run_until_parked();
-            cx.update(|window, app| window.draw(app).clear(app));
+            cx.run_until_parked_with_frame();
+            cx.update(|window, app| window.draw(app));
 
             let (expected_scrim, painted_scrim) = cx.update(|window, app| {
                 let scrim = app.theme().colors.scrim;
@@ -814,7 +814,7 @@ mod tests {
             );
 
             cx.update(|_, app| ModalStack::pop(app));
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
         }
     }
 }

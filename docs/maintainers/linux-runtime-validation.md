@@ -34,3 +34,22 @@ programs remained alive after the fix.
 This evidence does **not** justify “validated on hardware”. The remaining
 hardware, X11, video lifecycle/alpha, blur visual/performance, and GNOME/AMD
 checks still require a Linux desktop with an AMD Vulkan render node.
+
+## 2026-12-30 gallery and form
+
+GPUI `d5a7fa7a2247` rendered the gallery gradient and scripted terminal on
+Xvfb/Openbox and nested Weston. An X11 move and resize kept the gradient
+visible. The form accepted typed and pasted text with both backends.
+See [desktop checks](platform-parity.md#desktop-checks-on-2026-12-30).
+Mesa software GL was used throughout. No physical GPU or mixed-DPI desktop
+was involved.
+
+## Published v4 consumer
+
+A standalone Rust 2024 package outside the workspace used the README Install
+dependencies and Quick start source verbatim at `v4.0.0+zed.ba63a022c9a2`.
+Windows MSVC, Linux X11 and Linux Wayland all rendered Count at zero with
+Increment and Reset. Windows UI Automation returned the Hello FluentGUI
+window with two buttons. Linux AT-SPI returned the same named frame and both
+buttons on each backend. These checks cover the published release separately
+from the working copy.

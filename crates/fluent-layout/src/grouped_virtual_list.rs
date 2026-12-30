@@ -266,6 +266,7 @@ impl RenderOnce for GroupedVirtualList {
                 let group = &groups_for_rows[gi];
                 let expanded_now = expanded_for_rows[gi];
                 let state = state_for_rows.clone();
+                let header_focus = focus_handle.clone();
                 let default = gpui::div()
                     .id(("group-header", gi as u64))
                     .debug_selector(move || format!("group-header-{gi}"))
@@ -274,7 +275,8 @@ impl RenderOnce for GroupedVirtualList {
                     .aria_expanded(expanded_now)
                     .track_focus(&focus_handle)
                     .tab_index(if flat == 0 { 0 } else { -1 })
-                    .on_click(move |_, _, cx| {
+                    .on_click(move |_, window, cx| {
+                        header_focus.focus(window, cx);
                         state.update(cx, |s, cx| {
                             s.expanded[gi] = !s.expanded[gi];
                             s.pending_focus = None;
@@ -508,7 +510,7 @@ mod tests {
 
     fn settle(cx: &mut gpui::VisualTestContext) {
         for _ in 0..8 {
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
         }
     }
 
@@ -750,7 +752,7 @@ mod tests {
             "target still pending when the click lands"
         );
         cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.selector_bounds("group-row-1").is_none(), "collapsed");
         assert_eq!(state.read_with(cx, |s, _| s.pending_focus), None);
         let after = frames();

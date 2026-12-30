@@ -96,13 +96,13 @@ mod tests {
     #[gpui::test]
     fn renders_only_while_open(cx: &mut TestAppContext) {
         let (host, cx) = open_fluent_test_window(cx, |_, _| Host { open: true });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.selector_bounds("pop-content").is_some());
         host.update(cx, |h, cx| {
             h.open = false;
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.selector_bounds("pop-content").is_none());
     }
 }

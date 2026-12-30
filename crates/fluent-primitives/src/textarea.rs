@@ -156,19 +156,28 @@ impl Textarea {
                 "a" => {
                     // Select-all: copy entire value to clipboard.
                     if !self.value.is_empty() {
-                        cx.write_to_clipboard(ClipboardItem::new_string(self.value.clone()));
+                        cx.write_clipboard(
+                            gpui::ClipboardKind::Standard,
+                            ClipboardItem::new_string(self.value.clone()),
+                        );
                     }
                     return;
                 }
                 "c" => {
                     if !self.value.is_empty() {
-                        cx.write_to_clipboard(ClipboardItem::new_string(self.value.clone()));
+                        cx.write_clipboard(
+                            gpui::ClipboardKind::Standard,
+                            ClipboardItem::new_string(self.value.clone()),
+                        );
                     }
                     return;
                 }
                 "x" => {
                     if !self.value.is_empty() {
-                        cx.write_to_clipboard(ClipboardItem::new_string(self.value.clone()));
+                        cx.write_clipboard(
+                            gpui::ClipboardKind::Standard,
+                            ClipboardItem::new_string(self.value.clone()),
+                        );
                         self.value.clear();
                         self.emit_change(cx);
                         cx.notify();
@@ -176,7 +185,7 @@ impl Textarea {
                     return;
                 }
                 "v" => {
-                    if let Some(item) = cx.read_from_clipboard() {
+                    if let Some(item) = cx.read_clipboard(gpui::ClipboardKind::Standard) {
                         if let Some(text) = item.text() {
                             self.value.push_str(&text);
                             self.emit_change(cx);

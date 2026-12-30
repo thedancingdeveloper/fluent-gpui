@@ -36,7 +36,7 @@ macro_rules! bench_group {
 ///
 /// This mirrors `criterion::criterion_main!` so GPUI benchmark files can keep the
 /// same shape as ordinary Criterion benchmarks. It also installs
-/// [`CountingAllocator`] as the binary's global allocator, so reports include
+/// `gpui::CountingAllocator` as the binary's global allocator, so reports include
 /// heap allocations per iteration. It wraps the system allocator by default;
 /// `allocator = Path;` wraps another unit-struct allocator instead, e.g. to
 /// compare allocators, which pay the same small counting cost:

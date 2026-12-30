@@ -831,7 +831,7 @@ mod tests {
             CommandPalette::new(cx).entries(vec![PaletteEntry::new("a", "Alpha")])
         });
         palette.update(cx, |p, cx| p.show(cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let footer = cx.selector_bounds("palette-footer").expect("footer");
         assert_eq!(f32::from(footer.size.height), 32.0, "palette footer height");
     }

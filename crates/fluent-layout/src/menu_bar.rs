@@ -1156,7 +1156,7 @@ mod tests {
             assert_eq!(bar.selected_path, vec![0, 0]);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(159));
+        cx.advance_clock(Duration::from_millis(159));
         bar.update(cx, |bar, _| {
             assert_eq!(bar.open_index, Some(0));
             assert!(bar.closing);
@@ -1164,7 +1164,7 @@ mod tests {
             assert_eq!(bar.selected_path, vec![0, 0]);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.advance_clock(Duration::from_millis(1));
         bar.update(cx, |bar, _| {
             assert_eq!(bar.open_index, None);
             assert!(!bar.closing);
@@ -1363,7 +1363,7 @@ mod tests {
         cx.type_keys("u");
         assert_eq!(*hits.borrow(), vec!["undo"]);
 
-        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.advance_clock(Duration::from_millis(200));
         cx.type_keys("f f");
         bar.read_with(cx, |bar, _| assert_eq!(bar.open_index, Some(0)));
         cx.type_keys("r");
@@ -1400,7 +1400,7 @@ mod tests {
         let handle = bar.read_with(cx, |bar, _| bar.focus_handle.clone());
 
         cx.type_keys("f10 down escape");
-        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.advance_clock(Duration::from_millis(200));
         bar.read_with(cx, |bar, _| assert_eq!(bar.open_index, None));
         cx.assert_focused(&handle);
 
@@ -1439,7 +1439,7 @@ mod tests {
         open_path: Vec<usize>,
     ) {
         cx.simulate_resize(gpui::size(px(width), px(400.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
         bar.update(cx, |bar, cx| {
             bar.open_menu(index, false);
@@ -1515,7 +1515,7 @@ mod tests {
     #[gpui::test]
     fn menu_bar_is_chrome_height(cx: &mut TestAppContext) {
         let (_bar, cx) = submenu_bar(cx);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let bar = cx.selector_bounds("menu-bar").expect("menu bar");
         assert_eq!(f32::from(bar.size.height), 32.0, "menu bar height");
     }
@@ -1557,7 +1557,7 @@ mod tests {
             bar.open_menu(0, false);
             cx.notify();
         });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let menu_max = fluent_core::ComponentTokens::default().menu_max_width;
         for (label, label_sel, column_sel, text_sel) in [
             (
@@ -1616,7 +1616,7 @@ mod tests {
             bar.open_menu(0, false);
             cx.notify();
         });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let snapshot = vcx.accessibility_snapshot().join("\n");
         assert!(
             snapshot.contains("MenuBar \"Application menu\""),

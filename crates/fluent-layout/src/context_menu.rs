@@ -1084,7 +1084,7 @@ mod tests {
             assert_eq!(menu.open_path, vec![0]);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(159));
+        cx.advance_clock(Duration::from_millis(159));
         menu.update(cx, |menu, _| {
             assert!(menu.open);
             assert!(menu.closing);
@@ -1092,7 +1092,7 @@ mod tests {
             assert_eq!(menu.open_path, vec![0]);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.advance_clock(Duration::from_millis(1));
         menu.update(cx, |menu, _| {
             assert!(!menu.open);
             assert!(!menu.closing);
@@ -1148,7 +1148,7 @@ mod tests {
                 .action("&Copy", |_, _, _| {})
                 .action("&Paste", move |_, _, _| h.set(h.get() + 1))
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
 
         cx.type_keys("p");
         assert_eq!(hits.get(), 1);
@@ -1185,7 +1185,7 @@ mod tests {
         });
         let focus = view.read_with(cx, |view, _| view.focus.clone());
         cx.update(|window, cx| window.focus(&focus, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let bounds = cx.selector_bounds("field").expect("field painted");
 
         cx.type_keys("f10");
@@ -1224,7 +1224,7 @@ mod tests {
             });
         }
         cx.simulate_resize(gpui::size(px(800.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
 
         let first = bounds_of(cx, "ctx-item-row-[0]");
@@ -1261,7 +1261,7 @@ mod tests {
             menu
         });
         cx.simulate_resize(gpui::size(px(800.), px(200.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
         let line = bounds_of(cx, "menu-separator-line");
         assert_eq!(f32::from(line.size.height), 1.0, "{line:?}");
@@ -1279,7 +1279,7 @@ mod tests {
     fn submenu_first_row_lines_up_with_parent_row(cx: &mut TestAppContext) {
         let (_menu, cx) = open_fluent_test_window(cx, |_, _| submenu_menu(point(px(40.), px(30.))));
         cx.simulate_resize(gpui::size(px(800.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
 
         let parent = bounds_of(cx, "ctx-item-row-[0]");
@@ -1301,7 +1301,7 @@ mod tests {
         let (_menu, cx) =
             open_fluent_test_window(cx, |_, _| submenu_menu(point(px(600.), px(30.))));
         cx.simulate_resize(gpui::size(px(800.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
 
         let parent = bounds_of(cx, "ctx-item-row-[0]");
@@ -1318,7 +1318,7 @@ mod tests {
     fn submenu_snaps_inside_the_bottom_window_edge(cx: &mut TestAppContext) {
         let (_menu, cx) = open_fluent_test_window(cx, |_, _| submenu_menu(point(px(40.), px(30.))));
         cx.simulate_resize(gpui::size(px(800.), px(80.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
 
         let child = bounds_of(cx, "ctx-item-row-[0, 0]");
@@ -1331,7 +1331,7 @@ mod tests {
             ContextMenu::build(point(px(20.), px(20.))).action("Open", |_, _, _| {})
         });
         cx.simulate_resize(gpui::size(px(800.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
 
         cx.click_at(
@@ -1340,7 +1340,7 @@ mod tests {
             gpui::Modifiers::none(),
         );
         menu.read_with(cx, |menu, _| assert!(menu.closing));
-        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.advance_clock(Duration::from_millis(200));
         menu.read_with(cx, |menu, _| assert!(!menu.open));
     }
 
@@ -1374,7 +1374,7 @@ mod tests {
                 )
         });
         cx.simulate_resize(gpui::size(px(1200.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
 
         let max = cx.update(|_, app| app.theme().components.menu_max_width);
@@ -1395,7 +1395,7 @@ mod tests {
     fn long_menu_is_capped_to_the_window_and_scrolls_selection_into_view(cx: &mut TestAppContext) {
         let (menu, cx) = open_fluent_test_window(cx, |_, _| long_menu(point(px(40.), px(20.)), 60));
         cx.simulate_resize(gpui::size(px(800.), px(300.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
 
         let panel = bounds_of(cx, "ctx-panel-[]");
@@ -1406,7 +1406,7 @@ mod tests {
         for _ in 0..40 {
             cx.type_keys("down");
         }
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
         menu.read_with(cx, |menu, _| assert_eq!(menu.selected_path, vec![40]));
 
@@ -1425,7 +1425,7 @@ mod tests {
         for _ in 0..20 {
             cx.type_keys("down");
         }
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
         menu.read_with(cx, |menu, _| assert_eq!(menu.selected_path, vec![0]));
         let panel = bounds_of(cx, "ctx-panel-[]");
@@ -1442,7 +1442,7 @@ mod tests {
             menu
         });
         cx.simulate_resize(gpui::size(px(800.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
 
         let root = bounds_of(cx, "ctx-panel-[]");
@@ -1462,7 +1462,7 @@ mod tests {
             menu
         });
         cx.simulate_resize(gpui::size(px(800.), px(300.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
 
         let sub = bounds_of(cx, "ctx-panel-[3]");
@@ -1473,7 +1473,7 @@ mod tests {
         for _ in 0..30 {
             cx.type_keys("down");
         }
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
         menu.read_with(cx, |menu, _| assert_eq!(menu.selected_path, vec![3, 30]));
         let sub = bounds_of(cx, "ctx-panel-[3]");
@@ -1490,7 +1490,7 @@ mod tests {
             long_menu_with_submenu(point(px(40.), px(20.)), 3)
         });
         cx.simulate_resize(gpui::size(px(800.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
 
         for _ in 0..3 {
             cx.type_keys("down");
@@ -1500,7 +1500,7 @@ mod tests {
             assert_eq!(menu.selected_path, vec![3, 0]);
             assert_eq!(menu.open_path, vec![3]);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
         assert!(cx.selector_bounds("ctx-panel-[3]").is_some());
 
@@ -1509,7 +1509,7 @@ mod tests {
             assert_eq!(menu.selected_path, vec![3]);
             assert!(menu.open_path.is_empty());
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
         assert!(cx.selector_bounds("ctx-panel-[3]").is_none());
 
@@ -1526,7 +1526,7 @@ mod tests {
             menu
         });
         cx.simulate_resize(gpui::size(px(800.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
 
         cx.click_at(
@@ -1571,7 +1571,7 @@ mod tests {
         cx.accessibility_snapshot();
         cx.click_selector("ctx-item-row-[0]");
         assert_eq!(*seen.borrow(), ["bold=true"], "an unchecked box toggles on");
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
     }
 
     #[gpui::test]
@@ -1610,7 +1610,7 @@ mod tests {
             ContextMenu::build(point(px(0.0), px(0.0)))
                 .action("Open", move |_, _, _| h.set(h.get() + 1))
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         menu.update(cx, |menu, _| menu.selected_path = vec![0]);
 
         crate::roving::test_support::press(cx, "enter");

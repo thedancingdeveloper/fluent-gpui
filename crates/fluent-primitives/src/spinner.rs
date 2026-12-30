@@ -72,9 +72,7 @@ impl RenderOnce for Spinner {
             icon.with_animation(
                 (self.id.clone(), "animation"),
                 Animation::new(cx.theme().motion().spinner_loop()).repeat(),
-                |svg, delta| {
-                    svg.with_transformation(Transformation::rotate(gpui::percentage(delta)))
-                },
+                |svg, delta| svg.with_transformation(Transformation::rotate(gpui::turns(delta))),
             )
             .into_any_element()
         };

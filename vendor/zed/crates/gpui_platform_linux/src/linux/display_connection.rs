@@ -1,15 +1,16 @@
 use std::{path::PathBuf, rc::Rc};
 
 use gpui::{
-    AnyWindowHandle, ClipboardItem, CursorStyle, GraphicalEnvironment, PlatformDisplay,
-    PlatformKeyboardLayout, PlatformWindow, WindowParams, WindowingModes,
+    AnyWindowHandle, ClipboardImagePreferences, ClipboardItem, ClipboardKind, CursorStyle,
+    GraphicalEnvironment, HeadlessWindows, PlatformDisplay, PlatformKeyboardLayout, PlatformWindow,
+    WindowAppearance, WindowParams, WindowingModes,
 };
 
+use super::LinuxKeyboardLayout;
 #[cfg(feature = "wayland")]
 use super::WaylandConnection;
 #[cfg(feature = "x11")]
 use super::X11Connection;
-use super::{HeadlessConnection, LinuxKeyboardLayout};
 
 /// Returns the display server `environment` selects among the windowed modes in `modes`:
 /// Wayland, then X11.
@@ -64,7 +65,8 @@ pub(crate) enum Backend {
 /// Nothing tied to a display server outlives its connection. What does, in `LinuxCommon`, is
 /// session-independent: the executors, the text system, callbacks and the power listener.
 pub(crate) enum DisplayConnection {
-    Headless(HeadlessConnection),
+    /// No display server: reports no displays and opens windows that show nothing.
+    Headless(HeadlessWindows),
     #[cfg(feature = "wayland")]
     Wayland(WaylandConnection),
     #[cfg(feature = "x11")]
@@ -106,7 +108,7 @@ impl DisplayConnection {
 
     /// Whether a window is open.
     pub(crate) fn has_windows(&self) -> bool {
-        dispatch!(self, connection => connection.has_windows(), headless(connection) => connection.has_windows())
+        dispatch!(self, connection => connection.has_windows(), headless(windows) => !windows.is_empty())
     }
 
     /// The environment this connection was made in, or `None` while headless.
@@ -123,14 +125,14 @@ impl DisplayConnection {
     }
 
     pub(crate) fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>> {
-        dispatch!(self, connection => connection.displays(), headless(connection) => connection.displays())
+        dispatch!(self, connection => connection.displays(), headless => Vec::new())
     }
 
     pub(crate) fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>> {
         dispatch!(
             self,
             connection => connection.primary_display(),
-            headless(connection) => connection.primary_display()
+            headless => None
         )
     }
 
@@ -138,11 +140,12 @@ impl DisplayConnection {
         &self,
         handle: AnyWindowHandle,
         params: WindowParams,
+        appearance: WindowAppearance,
     ) -> anyhow::Result<Box<dyn PlatformWindow>> {
         dispatch!(
             self,
             connection => connection.open_window(handle, params),
-            headless(connection) => connection.open_window(handle, params)
+            headless(windows) => Ok(windows.open(params, appearance))
         )
     }
 
@@ -174,20 +177,16 @@ impl DisplayConnection {
         dispatch!(self, connection => connection.reveal_path(path), headless => ())
     }
 
-    pub(crate) fn write_to_primary(&self, item: ClipboardItem) {
-        dispatch!(self, connection => connection.write_to_primary(item), headless => ())
+    pub(crate) fn write_clipboard(&self, kind: ClipboardKind, item: ClipboardItem) {
+        dispatch!(self, connection => connection.write_clipboard(kind, item), headless => ())
     }
 
-    pub(crate) fn write_to_clipboard(&self, item: ClipboardItem) {
-        dispatch!(self, connection => connection.write_to_clipboard(item), headless => ())
-    }
-
-    pub(crate) fn read_from_primary(&self) -> Option<ClipboardItem> {
-        dispatch!(self, connection => connection.read_from_primary(), headless => None)
-    }
-
-    pub(crate) fn read_from_clipboard(&self) -> Option<ClipboardItem> {
-        dispatch!(self, connection => connection.read_from_clipboard(), headless => None)
+    pub(crate) fn read_clipboard(
+        &self,
+        kind: ClipboardKind,
+        preferences: &ClipboardImagePreferences,
+    ) -> Option<ClipboardItem> {
+        dispatch!(self, connection => connection.read_clipboard(kind, preferences), headless => None)
     }
 
     #[cfg(any(feature = "wayland", feature = "x11"))]

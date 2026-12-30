@@ -1,16 +1,17 @@
 name: CI
 
 on:
-  workflow_dispatch:
   push:
   pull_request:
   merge_group:
+  workflow_dispatch:
+
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ fromJSON((github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main')) && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -39,6 +40,22 @@ jobs:
       - name: Test
         shell: bash
         run: scripts/ci-nextest.sh
+
+  windows-cross:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install MinGW for Windows dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a
+      - name: Check Windows targets
+        run: cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
 
   examples-and-docs:
     runs-on: ubuntu-latest
@@ -123,7 +140,7 @@ jobs:
   # The one required check: Windows and Linux tests plus every guard.
   ci:
     if: always()
-    needs: [test, examples-and-docs, layering, deny, zed-rev]
+    needs: [test, windows-cross, examples-and-docs, layering, deny, zed-rev]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed
