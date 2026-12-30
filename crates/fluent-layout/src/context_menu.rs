@@ -1069,6 +1069,23 @@ mod tests {
     use super::*;
 
     #[gpui::test]
+    fn reduced_motion_closes_context_menu_immediately(cx: &mut TestAppContext) {
+        init_fluent_test(cx);
+        cx.update(|app| fluent_core::Theme::set_reduced_motion(app, true));
+        let menu =
+            cx.new(|_| ContextMenu::build(point(px(0.0), px(0.0))).action("Open", |_, _, _| {}));
+        menu.update(cx, |menu, cx| {
+            menu.selected_path = vec![0];
+            menu.open_path = vec![0];
+            menu.close(cx);
+            assert!(!menu.open);
+            assert!(!menu.closing);
+            assert!(menu.selected_path.is_empty());
+            assert!(menu.open_path.is_empty());
+        });
+    }
+
+    #[gpui::test]
     fn close_keeps_context_menu_mounted_until_exit_duration(cx: &mut TestAppContext) {
         init_fluent_test(cx);
 

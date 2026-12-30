@@ -6,7 +6,12 @@ pub use gpui::{Context, Entity, FocusHandle, TestAppContext, VisualTestContext, 
 use gpui::{Bounds, Modifiers, MouseButton, Pixels, Point};
 
 pub fn init_fluent_test(cx: &mut TestAppContext) {
-    cx.update(Theme::init);
+    cx.update(|app| {
+        Theme::init(app);
+        // Animation tests advance a virtual clock. Opt into reduced motion
+        // explicitly in tests that exercise immediate transitions.
+        Theme::set_reduced_motion(app, false);
+    });
 }
 
 /// Opt-in counters used by render-cost fixtures without changing production widgets.
