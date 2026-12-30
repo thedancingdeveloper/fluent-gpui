@@ -1,6 +1,4 @@
-use std::sync::Arc;
-
-use gpui::{FontFeatures, Styled};
+use gpui::{FontFeatureTag, FontFeatures, Styled};
 
 /// Extension trait that adds typography helpers on top of GPUI's `Styled`.
 ///
@@ -14,15 +12,16 @@ pub trait FluentTextExt: Styled + Sized {
     /// only sets the feature once.
     fn tabular_nums(mut self) -> Self {
         let style = self.text_style();
-        let mut features: Vec<(String, u32)> = style
+        const TNUM: FontFeatureTag = FontFeatureTag::expect_valid(*b"tnum");
+        let mut features = style
             .font_features
             .as_ref()
             .map(|f| f.tag_value_list().to_vec())
             .unwrap_or_default();
-        if !features.iter().any(|(tag, _)| tag == "tnum") {
-            features.push(("tnum".to_owned(), 1));
+        if !features.iter().any(|(tag, _)| *tag == TNUM) {
+            features.push((TNUM, 1));
         }
-        style.font_features = Some(FontFeatures(Arc::new(features)));
+        style.font_features = Some(FontFeatures::new(features));
         self
     }
 }

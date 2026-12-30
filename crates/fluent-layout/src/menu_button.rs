@@ -844,14 +844,14 @@ mod tests {
             assert_eq!(button.selected_path, vec![0]);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(159));
+        cx.advance_clock(Duration::from_millis(159));
         button.update(cx, |button, _| {
             assert!(button.open);
             assert!(button.closing);
             assert_eq!(button.selected_path, vec![0]);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.advance_clock(Duration::from_millis(1));
         button.update(cx, |button, _| {
             assert!(!button.open);
             assert!(!button.closing);
@@ -873,12 +873,10 @@ mod tests {
             assert_eq!(button.selected_path, vec![1]);
         });
 
-        cx.executor()
-            .advance_clock(menu_tree::SUBMENU_CLOSE_DELAY / 2);
+        cx.advance_clock(menu_tree::SUBMENU_CLOSE_DELAY / 2);
         button.update(cx, |button, _| assert_eq!(button.open_path, vec![1]));
 
-        cx.executor()
-            .advance_clock(menu_tree::SUBMENU_CLOSE_DELAY / 2);
+        cx.advance_clock(menu_tree::SUBMENU_CLOSE_DELAY / 2);
         button.update(cx, |button, _| {
             assert!(button.open_path.is_empty());
             assert_eq!(button.selected_path, vec![0]);
@@ -899,8 +897,7 @@ mod tests {
             assert_eq!(button.selected_path, vec![1, 0]);
         });
 
-        cx.executor()
-            .advance_clock(menu_tree::SUBMENU_CLOSE_DELAY * 2);
+        cx.advance_clock(menu_tree::SUBMENU_CLOSE_DELAY * 2);
         button.update(cx, |button, _| {
             assert_eq!(button.open_path, vec![1]);
             assert_eq!(button.selected_path, vec![1, 0]);
@@ -920,7 +917,7 @@ mod tests {
             assert!(!button.closing);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(160));
+        cx.advance_clock(Duration::from_millis(160));
         button.update(cx, |button, _| {
             assert!(button.open);
             assert!(!button.closing);
@@ -1001,7 +998,7 @@ mod tests {
             MenuButton::new("test-menu-button", "Actions").item(item("One"))
         });
         cx.simulate_resize(gpui::size(px(800.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.accessibility_snapshot();
         button.update(cx, |button, cx| button.open_popup(cx));
         cx.accessibility_snapshot();
@@ -1012,7 +1009,7 @@ mod tests {
             gpui::Modifiers::none(),
         );
         button.read_with(cx, |button, _| assert!(button.closing));
-        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.advance_clock(Duration::from_millis(200));
         button.read_with(cx, |button, _| assert!(!button.open));
     }
 
@@ -1031,7 +1028,7 @@ mod tests {
             });
         }
         cx.simulate_resize(gpui::size(px(800.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         button.update(cx, |button, cx| button.open_popup(cx));
         cx.accessibility_snapshot();
         let b = cx
@@ -1064,7 +1061,7 @@ mod tests {
             )
         });
         cx.simulate_resize(gpui::size(px(1200.), px(600.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         button.update(cx, |button, cx| button.open_popup(cx));
         cx.accessibility_snapshot();
 
@@ -1102,11 +1099,11 @@ mod tests {
             MenuButton::new("test-menu-button", "Actions")
                 .action("One", move |_, _, _| h.set(h.get() + 1))
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let focus = button.update(cx, |button, cx| button.focus_handle(cx));
         cx.update(|window, app| window.focus(&focus, app));
         button.update(cx, |button, cx| button.open_popup(cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
 
         crate::roving::test_support::press(cx, "enter");
         assert_eq!(hits.get(), 1);
@@ -1117,7 +1114,7 @@ mod tests {
         let (button, cx) = fluent_test_utils::open_fluent_test_window(cx, |_, _| {
             MenuButton::new("test-menu-button", "Actions").item(item("One"))
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let focus = button.update(cx, |button, cx| button.focus_handle(cx));
         cx.update(|window, app| window.focus(&focus, app));
 

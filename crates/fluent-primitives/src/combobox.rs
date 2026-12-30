@@ -651,8 +651,8 @@ mod tests {
         );
         assert_eq!(changes.get(), 1);
 
-        cx.executor().advance_clock(Duration::from_millis(160));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.advance_clock(Duration::from_millis(160));
+        cx.update(|window, app| window.draw(app));
         combobox.update(cx, |combo, cx| {
             combo.query.clear();
             combo.value = None;
@@ -676,7 +676,7 @@ mod tests {
         });
         cx.click_selector("combobox-trigger");
         cx.type_keys("down down down down down down down down down down down down down down down down down down down down");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         combobox.read_with(cx, |combo, _| {
             assert_eq!(combo.highlighted, 20);
             assert!(
@@ -717,13 +717,13 @@ mod tests {
             assert!(combobox.closing);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(159));
+        cx.advance_clock(Duration::from_millis(159));
         combobox.update(cx, |combobox, _| {
             assert!(combobox.open);
             assert!(combobox.closing);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.advance_clock(Duration::from_millis(1));
         combobox.update(cx, |combobox, _| {
             assert!(!combobox.open);
             assert!(!combobox.closing);
@@ -743,7 +743,7 @@ mod tests {
             assert!(!combobox.closing);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(160));
+        cx.advance_clock(Duration::from_millis(160));
         combobox.update(cx, |combobox, _| {
             assert!(combobox.open);
             assert!(!combobox.closing);

@@ -131,8 +131,8 @@ mod tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     #[gpui::test]
@@ -140,7 +140,7 @@ mod tests {
         let (_, cx) = open_fluent_test_window(cx, |_, cx| Host {
             label: cx.new(|_| InfoLabel::new("server-info", "Server", "Where requests are sent.")),
         });
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
 
         assert!(cx.selector_bounds("info-label-popover").is_none());
         cx.click_selector("server-info");

@@ -1,12 +1,11 @@
 mod dispatcher;
 mod display_connection;
-mod headless;
 mod keyboard;
 mod platform;
 #[cfg(any(feature = "wayland", feature = "x11"))]
 mod power;
 mod system_notifications;
-#[cfg(any(feature = "wayland", feature = "x11"))]
+#[cfg(feature = "text-system")]
 mod text_system;
 #[cfg(feature = "wayland")]
 mod wayland;
@@ -16,12 +15,11 @@ mod x11;
 #[cfg(any(feature = "wayland", feature = "x11"))]
 mod xdg_desktop_portal;
 
-pub use dispatcher::*;
+pub(crate) use dispatcher::*;
 pub(crate) use display_connection::{Backend, DisplayConnection, select_backend};
-pub(crate) use headless::*;
 pub(crate) use keyboard::*;
 pub(crate) use platform::*;
-#[cfg(any(feature = "wayland", feature = "x11"))]
+#[cfg(feature = "text-system")]
 pub(crate) use text_system::*;
 #[cfg(feature = "wayland")]
 pub(crate) use wayland::*;
@@ -43,6 +41,16 @@ pub fn current_platform(headless: bool) -> Rc<dyn gpui::Platform> {
     } else {
         linux_platform(WindowingModes::all())
     }
+}
+
+/// Returns a platform for `gpui::VisualTestAppContext`, already connected to a display server.
+///
+/// # Panics
+///
+/// Panics if the process environment names no supported display server or it can't be reached.
+#[cfg(feature = "test-support")]
+pub fn visual_test_platform() -> Rc<dyn gpui::Platform> {
+    Rc::new(LinuxPlatform::connected_for_visual_test())
 }
 
 /// Returns a platform that may switch among `allowed_modes`.

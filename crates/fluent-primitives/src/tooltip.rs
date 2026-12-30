@@ -123,9 +123,9 @@ mod tests {
             .expect("trigger painted")
             .center();
         cx.simulate_mouse_move(at, None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_secs(2));
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.advance_clock(Duration::from_secs(2));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     /// Two tooltips in one view share the default `tooltip-trigger` id, which keys

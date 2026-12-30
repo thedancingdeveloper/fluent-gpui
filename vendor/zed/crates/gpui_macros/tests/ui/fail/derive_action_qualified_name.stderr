@@ -1,0 +1,7 @@
+error: proc-macro derive panicked
+ --> tests/ui/fail/derive_action_qualified_name.rs:1:28
+  |
+1 | #[derive(Clone, PartialEq, gpui::Action)]
+  |                            ^^^^^^^^^^^^
+  |
+  = help: message: in #[action] attribute: `name = "test_only::Qualified"` must not contain `::`, also specify `namespace` instead

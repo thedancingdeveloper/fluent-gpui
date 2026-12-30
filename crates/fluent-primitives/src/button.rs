@@ -584,15 +584,15 @@ mod tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     #[gpui::test]
     fn click_enter_and_space_activate_when_enabled(cx: &mut TestAppContext) {
         let (clicks, cx) = open(cx, false);
         cx.click_selector("button");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         press(cx, "enter");
         press(cx, "space");
         assert_eq!(clicks.get(), 3);
@@ -669,7 +669,7 @@ mod tests {
                 col.into_any_element()
             }))
         });
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         let tokens = vcx.update(|_, app| app.theme().components);
         let expected = [
             tokens.button_small_height,
@@ -712,7 +712,7 @@ mod tests {
                 col.into_any_element()
             }))
         });
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         let t = vcx.update(|_, app| app.theme().components);
         // 12px normal, 8px compact, plus the 1px border every appearance carries.
         assert_eq!(
@@ -762,7 +762,7 @@ mod tests {
                     .into_any_element()
             }))
         });
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         let height = vcx.update(|_, app| app.theme().components.button_medium_height);
         let button = vcx.selector_bounds("long").expect("button");
         let label = vcx.selector_bounds("long-label").expect("label");
@@ -788,7 +788,7 @@ mod tests {
                     .into_any_element()
             }))
         });
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         let button = vcx.selector_bounds("ic").expect("button");
         let icon = vcx.selector_bounds("ic-icon").expect("icon");
         let label = vcx.selector_bounds("ic-label").expect("label");
@@ -857,9 +857,9 @@ mod tests {
             clicks: host_clicks,
             loading: true,
         });
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.click_selector("busy");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         press(cx, "enter");
         press(cx, "space");
         assert_eq!(clicks.get(), 0);
@@ -883,7 +883,7 @@ mod tests {
             loading: false,
         });
         cx.click_selector("busy");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         press(cx, "enter");
         assert_eq!(clicks.get(), 2);
     }

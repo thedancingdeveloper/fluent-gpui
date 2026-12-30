@@ -475,7 +475,7 @@ mod tests {
     #[gpui::test]
     fn field_names_inputs_by_role_and_label(cx: &mut TestAppContext) {
         let vcx = open(cx);
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx));
         assert_eq!(
             vcx.accessibility_snapshot(),
             vec![
@@ -516,7 +516,7 @@ mod tests {
             ValidationHost { probe }
         });
 
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx));
         assert_eq!(*state.borrow(), FieldValidationState::Warning);
     }
 
@@ -527,7 +527,7 @@ mod tests {
             label: cx.new(|_| InfoLabel::new("server-info", "Server", "Where requests are sent.")),
         });
 
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx));
         assert!(vcx
             .accessibility_snapshot()
             .iter()
@@ -558,7 +558,7 @@ mod tests {
             });
             ErrorHost { probe }
         });
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx));
         assert_eq!(*state.borrow(), FieldValidationState::Error);
         let colors = vcx.update(|_, app| app.theme().colors.clone());
         let plain = Field::new(gpui::div()).helper_text("Hint");

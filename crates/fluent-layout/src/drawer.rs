@@ -321,7 +321,7 @@ mod tests {
     #[gpui::test]
     fn overlay_backdrop_and_escape_close(cx: &mut TestAppContext) {
         let (drawer, cx) = drawer(cx, DrawerMode::Overlay, DrawerPosition::Start);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(drawer.read_with(cx, |drawer, _| drawer.is_open()));
         cx.click_at(
             point(px(700.), px(300.)),
@@ -331,7 +331,7 @@ mod tests {
         assert!(!drawer.read_with(cx, |drawer, _| drawer.is_open()));
 
         drawer.update(cx, |drawer, cx| drawer.set_open(true, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.type_keys("escape");
         assert!(!drawer.read_with(cx, |drawer, _| drawer.is_open()));
     }
@@ -339,7 +339,7 @@ mod tests {
     #[gpui::test]
     fn inline_drawer_does_not_install_overlay(cx: &mut TestAppContext) {
         let (drawer, cx) = drawer(cx, DrawerMode::Inline, DrawerPosition::End);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(drawer.read_with(cx, |drawer, _| drawer.is_open()));
         assert!(cx.debug_bounds("drawer-inline").is_some());
         assert!(cx.debug_bounds("drawer-overlay").is_none());

@@ -396,10 +396,10 @@ mod tests {
             Some(MouseButton::Left),
             gpui::Modifiers::none(),
         );
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let during = cx.selector_bounds("first-target").unwrap();
         cx.simulate_mouse_up(before.center(), MouseButton::Left, gpui::Modifiers::none());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
 
         assert_eq!(during, before, "drag-over feedback must not shift layout");
         assert_eq!(drops.load(Ordering::SeqCst), 1);

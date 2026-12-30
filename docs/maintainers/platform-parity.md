@@ -26,7 +26,7 @@ row marked **divergent** is an intentional platform difference, not a failure.
 | High-contrast detection | `SPI_GETHIGHCONTRAST` reads `HCF_HIGHCONTRASTON`; `WM_SETTINGCHANGE` for that action notifies GPUI observers. | The xdg-desktop-portal `org.freedesktop.appearance` `contrast` setting is read at startup and on setting changes; values `>= 2` mean high contrast. | The same portal contract is consumed by the Wayland event loop; the compositor/portal must provide the setting. | **source-audited, unverified manually**. The shared GPUI contract only notifies when the boolean changes. See the [high-contrast evidence](#high-contrast-evidence-wi-3056) and [`PATCHES.md`](../../vendor/zed/PATCHES.md). |
 | IME composition and committed text | `WM_IME_COMPOSITION` sends committed `GCS_RESULTSTR` text through `replace_text_in_range`, and the active `GCS_COMPSTR` through `replace_and_mark_text_in_range`; the IME context is enabled only while the focused input accepts text. | XIM preedit callbacks map to marked text and XIM commit callbacks map to committed text; XKB compose sequences use the same marked/committed path, while the physical key event remains separate. | `zwp_text_input_v3` preedit maps to marked text and commit strings map to committed text; the text-input state is enabled only for an accepting input and committed before dispatch. | **source-audited; unverified manually**. The shared `TextInput` handler replaces marked text, clears the mark on commit, and preserves UTF-16 ranges. See [IME evidence](#ime-evidence). |
 | Physical scancodes and key repeat | Set-1 make code is derived from the Windows message, with `0xE000` marking an extended key. | Scancode is derived from X11 event detail (`detail - 8`). | Wayland supplies the evdev key on the initial event and repeat timer. | **verified-by-test** for the shared patch/InputCapture press-repeat-release contract; **unverified natively** on all three backends. See [scancode evidence](#physical-scancode-evidence) and [`PATCHES.md`](../../vendor/zed/PATCHES.md). |
-| Clipboard (text and image) | GPUI's DirectX backend reads and writes Unicode text and registered image formats (PNG, GIF, JPEG, SVG). | The X11 selection backend supports UTF-8 text and the GPUI image formats; ownership and persistence depend on the selection owner/clipboard manager. | The data-device backend supports text and image MIME types, with reads transferred through a pipe and cached after a successful offer read. | **source-verified; native run unavailable**. See the [clipboard audit](#clipboard-audit) and follow [WI-3059](https://vogt.sprooty.com/work/WI-3059) for a Windows/X11/Wayland host run. |
+| Clipboard (text and image) | GPUI's DirectX backend reads and writes Unicode text and registered image formats (PNG, GIF, JPEG, SVG). | The X11 selection backend supports UTF-8 text and the GPUI image formats; ownership and persistence depend on the selection owner/clipboard manager. | The data-device backend supports text and image MIME types, with reads transferred through a pipe and cached after a successful offer read. | **text verified on Linux, image and Windows paths source-audited**. See the [clipboard audit](#clipboard-audit) and follow [WI-3059](https://vogt.sprooty.com/work/WI-3059) for a Windows/X11/Wayland host run. |
 | File and folder pickers | `fluent-app::pickers` delegates to the Windows `IFileOpenDialog`/`IFileSaveDialog`; cancellation maps from `ERROR_CANCELLED` to `Ok(None)`, while other dialog and shell-item failures remain errors. The save dialog currently advertises `*.*`; Fluent applies extension filters and preferred save extensions after the response. | `fluent-app::pickers` delegates to the xdg-desktop-portal OpenFile/SaveFile requests. A missing portal is reported as an error; a portal response cancellation maps to `Ok(None)`, and returned URIs are converted to local paths. | Same portal contract as X11, using the Wayland connection identifier where available. | **source-audited; verified-by-test** for shared filtering, cancellation, save-extension, and result-shape contracts; **unverified manually** on all three native backends. See [picker evidence](#picker-evidence-wi-3060). |
 | DPI scaling and device pixels | `WM_DPICHANGED` updates the window scale factor; device-pixel resize sizes are converted to logical pixels before the resize callback. Text and layout continue to use logical pixels, while renderer bounds use device pixels. | The display scale is selected from `GPUI_X11_SCALE_FACTOR`, RandR, `Xft.dpi`, or the default `1.0` (in that order); X11 resize callbacks receive logical size and scale. | The compositor-provided output scale is applied to the surface; configure/resize handling is throttled during interactive resizing and callbacks receive logical size and scale. | **source-audited, unverified manually**. The shared contract is `logical = physical / scale` and `physical = round(logical * scale)`; see the manual evidence and test plan below. Follow [WI-3061](https://vogt.sprooty.com/work/WI-3061) for native runs. |
 | X11 vs Wayland window/input differences | Not applicable. | X11 exposes server-side selections and X11 event details; window-manager policy is external. | Wayland delegates more policy to the compositor and uses evdev/data-device protocols; server-side assumptions must not be made. | **divergent** by design and **unverified** as a complete matrix. Follow [WI-3062](https://vogt.sprooty.com/work/WI-3062). |
@@ -57,12 +57,20 @@ comment or release note:
    outputs if available, and compare logical layout dimensions with device
    pixel resize events.
 
-**Evidence for this documentation land (2026-11-02):** source and test
-contracts were audited, but no native evidence is claimed. This worker has no
-X11 or Wayland session (`DISPLAY` and `WAYLAND_DISPLAY` are unset), so the
-manual scenarios above remain **unverified**. The follow-up items linked in the
-matrix are the owners of those desktop runs. This explicit negative record
-prevents a headless cargo/test run from being mistaken for manual evidence.
+### Desktop checks on 2026-12-30
+
+The GPUI `d5a7fa7a2247` candidate ran on Openbox under Xvfb and on nested
+Weston with Mesa software rendering. Both rendered the gallery media page.
+X11 allowed an external move and resize to 850 × 680. Wayland placement
+remained under compositor control. The form rendered at Weston scale 2.
+
+In `cargo run --locked -p form`, Tab focused Name. Typing `sample42`,
+selecting all, copying, tabbing to Host and pasting reproduced the string.
+Both `xclip -o -selection clipboard` and `wl-paste -n` returned the exact bytes.
+With the US international layout, dead acute followed by E committed `é`
+on each backend. This covers keyboard composition only. Native IME preedit,
+image clipboard, portal pickers and cross-monitor scaling still need desktop
+validation.
 
 ## High-contrast evidence (WI-3056)
 
@@ -219,10 +227,12 @@ the same marked/committed distinction and does not need to process IME text as
 physical key presses. The existing test-platform coverage exercises ordinary
 editing and UTF-16 offset handling; it does not emulate native IME callbacks.
 
-No native IME run can be claimed from this worker: `DISPLAY`,
-`WAYLAND_DISPLAY`, and `XDG_SESSION_TYPE` are unset, and the worker is not a
-Windows host. Therefore Windows DirectX, Linux X11, and Linux Wayland remain
-**unverified manually**. A native follow-up should use the same `TextInput`
+The Windows and Linux regression test
+`ime_selection_is_relative_to_preedit_and_commit_replaces_it` drives the
+input handler with Japanese preedit text after an emoji. It checks the caret,
+selection clamping, replacement, and clearing the mark on commit. Native
+IME integration on all three backends remains **unverified manually**.
+A native follow-up should use the same `TextInput`
 scenario on each backend (Japanese hiragana-to-kanji conversion or an
 equivalent composition, cancellation, reconversion, and direct committed text),
 record the desktop/IME, whether preedit was visibly marked, the final committed

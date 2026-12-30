@@ -10,13 +10,13 @@ where
     V: Clone;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MapEntry<K, V> {
+struct MapEntry<K, V> {
     key: K,
     value: V,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct MapKey<K>(Option<K>);
+struct MapKey<K>(Option<K>);
 
 impl<K> Default for MapKey<K> {
     fn default() -> Self {
@@ -25,7 +25,7 @@ impl<K> Default for MapKey<K> {
 }
 
 #[derive(Clone, Debug)]
-pub struct MapKeyRef<'a, K>(Option<&'a K>);
+struct MapKeyRef<'a, K>(Option<&'a K>);
 
 impl<K> Default for MapKeyRef<'_, K> {
     fn default() -> Self {
@@ -109,12 +109,16 @@ impl<K: Clone + Ord, V: Clone> TreeMap<K, V> {
         removed
     }
 
+    /// Removes the keys from `start` up to but excluding `end`. Does nothing if `end` is before
+    /// `start`.
     pub fn remove_range(&mut self, start: &impl MapSeekTarget<K>, end: &impl MapSeekTarget<K>) {
         let start = MapSeekTargetAdaptor(start);
         let end = MapSeekTargetAdaptor(end);
         let mut cursor = self.0.cursor::<MapKeyRef<'_, K>>(());
         let mut new_tree = cursor.slice(&start, Bias::Left);
-        cursor.seek(&end, Bias::Left);
+        if end.cmp(cursor.start(), ()).is_ge() {
+            cursor.seek_forward(&end, Bias::Left);
+        }
         new_tree.append(cursor.suffix(), ());
         drop(cursor);
         self.0 = new_tree;
@@ -359,6 +363,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
 
     #[test]
     fn test_basic() {
@@ -471,11 +476,50 @@ mod tests {
     }
 
     #[test]
+    fn test_extend_with_repeated_keys() {
+        // Enough entries that an unstable sort would reorder those with equal keys.
+        let entries = (0..100).map(|index| (index % 7, index));
+        for existing in [None, Some((3, 1000)), Some((50, 1000))] {
+            let mut map = TreeMap::default();
+            map.extend(existing);
+            map.extend(entries.clone());
+            let expected = existing
+                .into_iter()
+                .chain(entries.clone())
+                .collect::<BTreeMap<_, _>>();
+            assert!(map.iter().eq(&expected));
+        }
+
+        let mut set = TreeSet::default();
+        set.extend([1, 1]);
+        assert!(set.remove(&1));
+        assert!(!set.contains(&1));
+    }
+
+    #[test]
+    fn test_remove_range() {
+        let map = TreeMap::from_ordered_entries((1..=10).map(|key| (key * 2, ())));
+        for start in 0..=22 {
+            for end in 0..=22 {
+                let mut map = map.clone();
+                map.remove_range(&start, &end);
+                let expected = (1..=10)
+                    .map(|key| key * 2)
+                    .filter(|key| !(start..end).contains(key));
+                assert!(
+                    map.iter().map(|(key, _)| *key).eq(expected),
+                    "{start}..{end}: {map:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn test_remove_between_and_path_successor() {
         use std::path::{Path, PathBuf};
 
         #[derive(Debug)]
-        pub struct PathDescendants<'a>(&'a Path);
+        struct PathDescendants<'a>(&'a Path);
 
         impl MapSeekTarget<PathBuf> for PathDescendants<'_> {
             fn cmp_cursor(&self, key: &PathBuf) -> Ordering {

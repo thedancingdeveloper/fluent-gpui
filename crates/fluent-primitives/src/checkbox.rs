@@ -264,8 +264,8 @@ mod tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     #[gpui::test]
@@ -276,7 +276,7 @@ mod tests {
             host.read_with(cx, |host, _| host.state),
             CheckboxState::Checked
         );
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         press(cx, "enter");
         assert_eq!(
             host.read_with(cx, |host, _| host.state),

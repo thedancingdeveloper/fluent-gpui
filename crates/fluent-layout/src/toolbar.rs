@@ -980,7 +980,7 @@ mod tests {
         cx.type_keys("right"); // a key press switches to keyboard modality
         assert_eq!(outer_ring_quads(cx), 1, "keyboard focus draws the ring");
         cx.click_selector("toolbar-item-1");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         assert_eq!(outer_ring_quads(cx), 0, "mouse focus draws no ring");
     }
 
@@ -1042,7 +1042,7 @@ mod tests {
         });
         // The measured width arrives after the first paint.
         for _ in 0..3 {
-            cx.update(|window, app| window.draw(app).clear(app));
+            cx.update(|window, app| window.draw(app));
         }
         (hits, cx)
     }
@@ -1103,7 +1103,7 @@ mod tests {
         assert!(hits.borrow().is_empty());
         // Mouse focus draws no ring.
         cx.click_selector("toolbar-overflow");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         assert_eq!(outer_ring_quads(cx), 0, "mouse focus draws no ring");
     }
 
@@ -1112,8 +1112,8 @@ mod tests {
         let (hits, cx) = open_narrow(cx, 260.0, true);
         tab(cx, 1);
         cx.type_keys("end down");
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
         // Focus is in the menu; Down skips the disabled seventh item.
         let first_hidden = (0..8)
             .find(|i| {
@@ -1146,10 +1146,10 @@ mod tests {
         let (_, cx) = open_narrow(cx, 260.0, true);
         tab(cx, 1);
         cx.type_keys("end down");
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
         cx.type_keys("escape");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         let joined = cx.accessibility_snapshot().join("\n");
         assert!(!joined.contains("MenuItem"), "{joined}");
         assert_eq!(outer_ring_quads(cx), 1, "focus is back on More");
@@ -1172,7 +1172,7 @@ mod tests {
     #[gpui::test]
     fn toolbar_icon_to_label_gap_is_the_shared_token(cx: &mut TestAppContext) {
         let (_host, cx) = open_fluent_test_window(cx, |_, _| IconToolbar);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let icon = cx.selector_bounds("toolbar-item-0-icon").expect("icon");
         let label = cx.selector_bounds("toolbar-item-0-label").expect("label");
         let gap = f32::from(label.origin.x - icon.right());

@@ -287,41 +287,41 @@ mod tests {
                 cx,
             );
         });
-        vcx.run_until_parked();
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked_with_frame();
+        vcx.update(|window, cx| window.draw(cx));
     }
 
     fn focus_header(vcx: &mut VisualTestContext) {
         vcx.update(|window, cx| window.focus_next(cx));
-        vcx.run_until_parked();
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked_with_frame();
+        vcx.update(|window, cx| window.draw(cx));
     }
 
     #[gpui::test]
     fn content_is_built_only_while_expanded(cx: &mut TestAppContext) {
         let (host, vcx, _) = open(cx, false, false);
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx));
         assert!(vcx.debug_bounds("exp-content").is_none());
 
         host.update(vcx, |host, cx| {
             host.expanded = true;
             cx.notify();
         });
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx));
         assert!(vcx.debug_bounds("exp-content").is_some());
     }
 
     #[gpui::test]
     fn enter_and_space_toggle_the_focused_header(cx: &mut TestAppContext) {
         let (host, vcx, toggles) = open(cx, false, false);
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx));
         focus_header(vcx);
 
         press(vcx, "enter");
         assert_eq!(*toggles.borrow(), vec![true]);
         assert!(host.read_with(vcx, |h, _| h.expanded));
 
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx));
         press(vcx, "space");
         assert_eq!(*toggles.borrow(), vec![true, false]);
         assert!(!host.read_with(vcx, |h, _| h.expanded));
@@ -330,7 +330,7 @@ mod tests {
     #[gpui::test]
     fn disabled_header_is_not_focusable_and_ignores_keys(cx: &mut TestAppContext) {
         let (host, vcx, toggles) = open(cx, false, true);
-        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx));
         focus_header(vcx);
 
         press(vcx, "enter");

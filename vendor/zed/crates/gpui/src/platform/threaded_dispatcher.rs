@@ -7,8 +7,10 @@ use std::{
 
 use parking_lot::{Condvar, Mutex};
 
+#[cfg(not(target_family = "wasm"))]
+use crate::platform::run_blocking;
 use crate::{
-    PlatformDispatcher, Priority, RunnableVariant, profiler,
+    PlatformDispatcher, Priority, RunnableVariant, ThreadPriority, profiler,
     queue::{PriorityQueueReceiver, PriorityQueueSender},
 };
 
@@ -22,7 +24,7 @@ const MIN_THREADS: usize = 2;
 /// creating thread drains them via [`Self::run_until_idle`], since there is no
 /// platform run loop pumping them.
 ///
-/// Unlike [`TestDispatcher`](crate::TestDispatcher), which runs everything on a
+/// Unlike `gpui_scheduler::TestScheduler`, which runs everything on a
 /// single thread with a virtual clock, work dispatched through this dispatcher
 /// executes with production concurrency.
 pub struct ThreadedDispatcher {
@@ -215,7 +217,7 @@ impl ThreadedDispatcher {
     ///
     /// Timers that haven't reached their due time yet are *not* waited for:
     /// the dispatcher runs in real time and cannot skip ahead like the
-    /// `TestDispatcher`'s virtual clock, so waiting on a future timer would
+    /// test scheduler's virtual clock, so waiting on a future timer would
     /// block for its full real duration. Tasks sleeping on such timers are
     /// considered idle. Must be called on the thread that created this
     /// dispatcher.
@@ -449,6 +451,18 @@ impl PlatformDispatcher for ThreadedDispatcher {
             .unwrap_or_else(|_| panic!("threaded dispatcher workers are no longer running"));
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    fn dispatch_blocking(&self, runnable: RunnableVariant) {
+        let idle = self.idle.clone();
+        idle.increment();
+        let decrement = gpui_util::defer(move || idle.decrement());
+        blocking::unblock(move || {
+            let _decrement = decrement;
+            run_blocking(runnable);
+        })
+        .detach();
+    }
+
     fn dispatch_on_main_thread(&self, runnable: RunnableVariant, priority: Priority) {
         if let Err(error) = self.main_sender.send(priority, runnable) {
             // The main receiver lives as long as this dispatcher, so a failed
@@ -474,17 +488,14 @@ impl PlatformDispatcher for ThreadedDispatcher {
         self.timers.condvar.notify_one();
     }
 
-    fn spawn_realtime(&self, f: Box<dyn FnOnce() + Send>) {
-        // This dispatcher does not need realtime scheduling priority; a plain
-        // thread keeps it portable.
-        thread::Builder::new()
-            .name("ThreadedDispatcherRealtime".to_owned())
-            .spawn(f)
-            .expect("failed to spawn threaded dispatcher realtime thread");
-    }
-
-    fn as_threaded(&self) -> Option<&ThreadedDispatcher> {
-        Some(self)
+    fn spawn_dedicated_thread(
+        &self,
+        name: String,
+        _priority: ThreadPriority,
+        body: Box<dyn FnOnce() + Send>,
+    ) -> anyhow::Result<()> {
+        thread::Builder::new().name(name).spawn(body)?;
+        Ok(())
     }
 }
 
@@ -494,7 +505,33 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use super::*;
-    use crate::{BackgroundExecutor, ForegroundExecutor};
+    use crate::ForegroundExecutor;
+
+    #[test]
+    #[cfg(not(target_family = "wasm"))]
+    fn spawn_blocking_tracks_work_until_completion_even_after_cancellation() {
+        let dispatcher = Arc::new(ThreadedDispatcher::new());
+        let foreground = ForegroundExecutor::new(dispatcher.clone());
+        let background = foreground.background_executor();
+        let (started, wait_started) = std::sync::mpsc::channel();
+        let (release, wait_release) = std::sync::mpsc::channel();
+        let (done, wait_done) = std::sync::mpsc::channel();
+        let timeout = Duration::from_secs(5);
+        let task = background.spawn_blocking(move || {
+            started.send(()).unwrap();
+            wait_release.recv_timeout(timeout).unwrap();
+            done.send(42).unwrap();
+        });
+        wait_started.recv_timeout(timeout).unwrap();
+        drop(task);
+        assert!(!dispatcher.is_idle());
+        background
+            .spawn(async move { release.send(()).unwrap() })
+            .detach();
+        dispatcher.run_until_idle();
+        assert_eq!(wait_done.try_recv().unwrap(), 42);
+        assert!(dispatcher.is_idle());
+    }
 
     #[test]
     fn is_idle_tracks_queued_work_but_ignores_undue_timers() {
@@ -507,11 +544,8 @@ mod tests {
         dispatcher.run_until_idle();
         assert!(dispatcher.is_idle());
 
-        let background = BackgroundExecutor::new(dispatcher.clone());
+        let background = foreground.background_executor();
         let timer = background.timer(Duration::from_secs(60));
-        // The timer future's initial poll runs on a worker thread; wait for
-        // it so only the armed, not-yet-due timer remains.
-        dispatcher.run_until_idle();
         assert!(
             dispatcher.is_idle(),
             "a timer that is not due yet should not count as pending work"
@@ -525,8 +559,8 @@ mod tests {
     #[test]
     fn run_ready_main_tasks_does_not_wait_for_background_handoffs() {
         let dispatcher = Arc::new(ThreadedDispatcher::new());
-        let background = BackgroundExecutor::new(dispatcher.clone());
         let foreground = ForegroundExecutor::new(dispatcher.clone());
+        let background = foreground.background_executor();
 
         let (sender, receiver) = futures::channel::oneshot::channel();
         // The background task hands off only once the test releases it, so the
@@ -561,8 +595,8 @@ mod tests {
     #[test]
     fn run_until_idle_completes_background_to_main_handoffs() {
         let dispatcher = Arc::new(ThreadedDispatcher::new());
-        let background = BackgroundExecutor::new(dispatcher.clone());
         let foreground = ForegroundExecutor::new(dispatcher.clone());
+        let background = foreground.background_executor();
 
         let (sender, receiver) = futures::channel::oneshot::channel();
         // The background task hands off only once the foreground task is
@@ -710,7 +744,7 @@ mod tests {
     #[test]
     fn timers_fire_in_real_time() {
         let dispatcher = Arc::new(ThreadedDispatcher::new());
-        let background = BackgroundExecutor::new(dispatcher);
+        let background = ForegroundExecutor::new(dispatcher).background_executor();
 
         let (fired, fired_receiver) = std::sync::mpsc::channel();
         let timer = background.timer(Duration::from_millis(10));
@@ -729,7 +763,7 @@ mod tests {
     #[test]
     fn cancel_pending_timers_wakes_waiters_without_waiting_for_deadline() {
         let dispatcher = Arc::new(ThreadedDispatcher::new());
-        let background = BackgroundExecutor::new(dispatcher.clone());
+        let background = ForegroundExecutor::new(dispatcher.clone()).background_executor();
 
         let fired = Arc::new(AtomicBool::new(false));
         let timer = background.timer(Duration::from_secs(10));

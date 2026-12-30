@@ -29,6 +29,8 @@ pub struct Keystroke {
     /// key_char is the character that could have been typed when
     /// this binding was pressed.
     /// e.g. for s this is "s", for option-s "ß", and cmd-s None
+    ///
+    /// If both control and alt are held, backends set this only when they acted as AltGr.
     pub key_char: Option<String>,
 }
 
@@ -38,15 +40,12 @@ pub struct KeybindingKeystroke {
     /// The GPUI representation of the keystroke.
     inner: Keystroke,
     /// The modifiers to display.
-    #[cfg(target_os = "windows")]
     display_modifiers: Modifiers,
     /// The key to display.
-    #[cfg(target_os = "windows")]
     display_key: String,
 }
 
-/// Error type for `Keystroke::parse`. This is used instead of `anyhow::Error` so that Zed can use
-/// markdown to display it.
+/// Error returned by [`Keystroke::parse`] for an invalid keystroke.
 #[derive(Debug)]
 pub struct InvalidKeystrokeError {
     /// The invalid keystroke.
@@ -80,31 +79,20 @@ impl Keystroke {
     /// This method assumes that `self` was typed and `target' is in the keymap, and checks
     /// both possibilities for self against the target.
     pub fn should_match(&self, target: &KeybindingKeystroke) -> bool {
-        #[cfg(not(target_os = "windows"))]
         if let Some(key_char) = self
             .key_char
             .as_ref()
             .filter(|key_char| key_char != &&self.key)
         {
-            let ime_modifiers = Modifiers {
-                control: self.modifiers.control,
+            // Alt and Shift went into producing the character. So did Control if Alt is also
+            // held, because AltGr is reported as both.
+            let remaining_modifiers = Modifiers {
+                control: self.modifiers.control && !self.modifiers.alt,
                 platform: self.modifiers.platform,
                 ..Default::default()
             };
 
-            if &target.inner.key == key_char && target.inner.modifiers == ime_modifiers {
-                return true;
-            }
-        }
-
-        #[cfg(target_os = "windows")]
-        if let Some(key_char) = self
-            .key_char
-            .as_ref()
-            .filter(|key_char| key_char != &&self.key)
-        {
-            // On Windows, if key_char is set, then the typed keystroke produced the key_char
-            if &target.inner.key == key_char && target.inner.modifiers == Modifiers::none() {
+            if &target.inner.key == key_char && target.inner.modifiers == remaining_modifiers {
                 return true;
             }
         }
@@ -179,7 +167,7 @@ impl Keystroke {
             let mut key_str = component.to_string();
 
             if let Some(next) = components.peek() {
-                if next.is_empty() && source.ends_with('-') {
+                if component.is_empty() && next.is_empty() && source.ends_with('-') {
                     key = Some(String::from("-"));
                     break;
                 } else if next.len() > 1 && next.starts_with('>') {
@@ -308,8 +296,8 @@ impl KeybindingKeystroke {
         }
     }
 
-    #[cfg(target_os = "windows")]
-    #[expect(missing_docs)]
+    /// Creates a keybinding keystroke that is displayed with different modifiers and key than
+    /// the ones it matches.
     pub fn new(inner: Keystroke, display_modifiers: Modifiers, display_key: String) -> Self {
         KeybindingKeystroke {
             inner,
@@ -329,20 +317,9 @@ impl KeybindingKeystroke {
 
     /// Create a new keybinding keystroke from the given keystroke, without any platform-specific mapping.
     pub fn from_keystroke(keystroke: Keystroke) -> Self {
-        #[cfg(target_os = "windows")]
-        {
-            let key = keystroke.key.clone();
-            let modifiers = keystroke.modifiers;
-            KeybindingKeystroke {
-                inner: keystroke,
-                display_modifiers: modifiers,
-                display_key: key,
-            }
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            KeybindingKeystroke { inner: keystroke }
-        }
+        let key = keystroke.key.clone();
+        let modifiers = keystroke.modifiers;
+        KeybindingKeystroke::new(keystroke, modifiers, key)
     }
 
     /// Returns the GPUI representation of the keystroke.
@@ -357,14 +334,7 @@ impl KeybindingKeystroke {
     /// - On Windows, this modifiers is the display modifiers, for example, a `ctrl-@` keystroke will have `inner.modifiers` as
     /// `Modifiers::control()` and `display_modifiers` as `Modifiers::control_shift()`.
     pub fn modifiers(&self) -> &Modifiers {
-        #[cfg(target_os = "windows")]
-        {
-            &self.display_modifiers
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            &self.inner.modifiers
-        }
+        &self.display_modifiers
     }
 
     /// Returns the key.
@@ -373,44 +343,24 @@ impl KeybindingKeystroke {
     /// - On macOS and Linux, this key is the same as `inner.key`, which is the GPUI representation of the keystroke.
     /// - On Windows, this key is the display key, for example, a `ctrl-@` keystroke will have `inner.key` as `@` and `display_key` as `2`.
     pub fn key(&self) -> &str {
-        #[cfg(target_os = "windows")]
-        {
-            &self.display_key
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            &self.inner.key
-        }
+        &self.display_key
     }
 
-    /// Sets the modifiers. On Windows this modifies both `inner.modifiers` and `display_modifiers`.
+    /// Sets the modifiers. This modifies both `inner.modifiers` and `display_modifiers`.
     pub fn set_modifiers(&mut self, modifiers: Modifiers) {
         self.inner.modifiers = modifiers;
-        #[cfg(target_os = "windows")]
-        {
-            self.display_modifiers = modifiers;
-        }
+        self.display_modifiers = modifiers;
     }
 
-    /// Sets the key. On Windows this modifies both `inner.key` and `display_key`.
+    /// Sets the key. This modifies both `inner.key` and `display_key`.
     pub fn set_key(&mut self, key: String) {
-        #[cfg(target_os = "windows")]
-        {
-            self.display_key = key.clone();
-        }
+        self.display_key = key.clone();
         self.inner.key = key;
     }
 
     /// Serializes this binding with the supplied host OS's modifier spelling.
     pub fn unparse(&self, os: OperatingSystem) -> String {
-        #[cfg(target_os = "windows")]
-        {
-            unparse(&self.display_modifiers, &self.display_key, os)
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            unparse(&self.inner.modifiers, &self.inner.key, os)
-        }
+        unparse(&self.display_modifiers, &self.display_key, os)
     }
 
     /// Removes the key_char
@@ -745,7 +695,7 @@ fn display_modifiers(
         f.write_str(match os {
             OperatingSystem::Mac => "⌘",
             OperatingSystem::Windows => "⊞",
-            OperatingSystem::Linux | OperatingSystem::FreeBsd => "❖",
+            OperatingSystem::Linux | OperatingSystem::FreeBsd | OperatingSystem::Illumos => "❖",
             OperatingSystem::Ios | OperatingSystem::Android | OperatingSystem::Unknown => "cmd-",
         })?;
     }
@@ -800,6 +750,7 @@ fn unparse(modifiers: &Modifiers, key: &str, os: OperatingSystem) -> String {
             OperatingSystem::Windows => "win-",
             OperatingSystem::Linux
             | OperatingSystem::FreeBsd
+            | OperatingSystem::Illumos
             | OperatingSystem::Android
             | OperatingSystem::Unknown => "super-",
             OperatingSystem::Mac | OperatingSystem::Ios => "cmd-",
@@ -810,4 +761,29 @@ fn unparse(modifiers: &Modifiers, key: &str, os: OperatingSystem) -> String {
     }
     result.push_str(&key);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_dash_as_a_key() {
+        for (source, modifiers) in [
+            ("-", Modifiers::none()),
+            ("ctrl--", Modifiers::control()),
+            ("ctrl-shift--", Modifiers::control_shift()),
+        ] {
+            let keystroke = Keystroke::parse(source).unwrap();
+            assert_eq!(keystroke.key, "-", "{source}");
+            assert_eq!(keystroke.modifiers, modifiers, "{source}");
+        }
+    }
+
+    #[test]
+    fn rejects_a_dash_after_the_key() {
+        for source in ["a-", "ctrl-k-", "ctrl-k--", "enter-"] {
+            assert!(Keystroke::parse(source).is_err(), "parsed {source:?}");
+        }
+    }
 }

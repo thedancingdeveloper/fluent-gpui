@@ -554,8 +554,8 @@ mod tests {
         );
         assert_eq!(changes.get(), 1);
 
-        cx.executor().advance_clock(Duration::from_millis(160));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.advance_clock(Duration::from_millis(160));
+        cx.update(|window, app| window.draw(app));
         cx.click_selector("dropdown-trigger");
         cx.type_keys("up enter");
         assert_eq!(
@@ -586,13 +586,13 @@ mod tests {
             assert!(dropdown.closing);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(159));
+        cx.advance_clock(Duration::from_millis(159));
         dropdown.update(cx, |dropdown, _| {
             assert!(dropdown.open);
             assert!(dropdown.closing);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.advance_clock(Duration::from_millis(1));
         dropdown.update(cx, |dropdown, _| {
             assert!(!dropdown.open);
             assert!(!dropdown.closing);
@@ -612,7 +612,7 @@ mod tests {
             assert!(!dropdown.closing);
         });
 
-        cx.executor().advance_clock(Duration::from_millis(160));
+        cx.advance_clock(Duration::from_millis(160));
         dropdown.update(cx, |dropdown, _| {
             assert!(dropdown.open);
             assert!(!dropdown.closing);

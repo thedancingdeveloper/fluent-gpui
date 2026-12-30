@@ -230,7 +230,7 @@ mod tests {
                 erased,
                 component_renders: component_renders.clone(),
             });
-            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx))
                 .unwrap();
             let initial_renders = renders.get();
             let initial_component_renders = component_renders.get();
@@ -238,7 +238,7 @@ mod tests {
             assert!(initial_component_renders > 0);
 
             cx.update(|cx| cx.refresh_windows());
-            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx))
                 .unwrap();
             assert!(renders.get() > initial_renders);
             assert!(component_renders.get() > initial_component_renders);

@@ -479,7 +479,7 @@ mod tests {
             });
             nav_entity.update(cx, |_, cx| cx.notify());
         }
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let category = cx
             .selector_bounds("nav-category-0")
             .expect("category painted");
@@ -505,7 +505,7 @@ mod tests {
                 .category(NavCategory::new("General").item(NavItem::new("a", "A")))
                 .on_select(move |id, _| h.borrow_mut().push(id))
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.update(|window, app| {
             fluent_primitives::install_focus_keybindings(app);
             window.focus_next(app);

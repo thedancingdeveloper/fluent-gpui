@@ -1233,11 +1233,11 @@ mod tests {
             init_services(cx);
             Screenshots::new("button".to_owned(), cx)
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
         cx.type_keys("tab");
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
         assert!(
             cx.update(|window, app| window.focused(app)).is_some(),
             "Tab must focus the first control in the harness"

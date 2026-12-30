@@ -385,7 +385,7 @@ mod tests {
             cx.type_keys(key);
             assert_eq!(value.get(), expect, "{key}");
             host.update(cx, |h, _| h.value.set(value.get()));
-            cx.update(|w, a| w.draw(a).clear(a));
+            cx.update(|w, a| w.draw(a));
         }
     }
 

@@ -116,18 +116,18 @@ pub(crate) fn derive_action(input: TokenStream) -> TokenStream {
         name
     };
 
-    let is_unit_struct = matches!(&input.data, Data::Struct(data) if data.fields.is_empty());
+    let is_empty_struct = matches!(&input.data, Data::Struct(data) if data.fields.is_empty());
 
     let build_fn_body = if no_json {
         let error_msg = format!("{} cannot be built from JSON", full_name);
         quote! { Err(::gpui::private::anyhow::anyhow!(#error_msg)) }
-    } else if is_unit_struct {
-        quote! { Ok(Box::new(Self)) }
+    } else if is_empty_struct {
+        quote! { Ok(Box::new(Self {})) }
     } else {
         quote! { Ok(Box::new(::gpui::private::serde_json::from_value::<Self>(_value)?)) }
     };
 
-    let json_schema_fn_body = if no_json || is_unit_struct {
+    let json_schema_fn_body = if no_json || is_empty_struct {
         quote! { None }
     } else {
         quote! { Some(<Self as ::gpui::private::schemars::JsonSchema>::json_schema(_generator)) }

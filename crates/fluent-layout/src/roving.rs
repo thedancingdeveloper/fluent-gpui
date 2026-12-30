@@ -98,15 +98,15 @@ pub(crate) mod test_support {
     /// Presses Tab `stops` times from a fresh window, ending in keyboard modality.
     pub(crate) fn tab(cx: &mut VisualTestContext, stops: usize) {
         cx.update(|_, app| fluent_primitives::install_focus_keybindings(app));
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         // Nothing is focused yet, so the first stop comes from the window; the
         // rest are real Tab presses.
         cx.update(|window, app| window.focus_next(app));
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
         for _ in 1..stops {
             cx.type_keys("tab");
-            cx.update(|window, app| window.draw(app).clear(app));
+            cx.update(|window, app| window.draw(app));
         }
     }
 
@@ -125,8 +125,8 @@ pub(crate) mod test_support {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     /// Outer focus-ring quads (as `"bounds vs clip"` text) that an
@@ -135,7 +135,7 @@ pub(crate) mod test_support {
     /// bounding box of the masks of the quads that share its bounds; the ring is
     /// whole when that box covers its bounds. Empty when every ring is whole.
     pub(crate) fn clipped_ring_quads(cx: &mut VisualTestContext) -> Vec<String> {
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.update(|window, app| {
             let outer = app.theme().colors.stroke_focus_outer;
             let quads = window.painted_quads();
@@ -163,7 +163,7 @@ pub(crate) mod test_support {
 
     /// Number of distinct painted rings in the Fluent 2 outer focus-ring colour.
     pub(crate) fn outer_ring_quads(cx: &mut VisualTestContext) -> usize {
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.update(|window, app| {
             let outer = app.theme().colors.stroke_focus_outer;
             let mut rings: Vec<String> = window

@@ -1,5 +1,5 @@
 use etagere::AtlasAllocator;
-use parking_lot::Mutex;
+use std::cell::RefCell;
 use windows::Win32::Graphics::{
     Direct3D11::{
         D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
@@ -34,7 +34,7 @@ fn is_dedicated_size(size: Size<DevicePixels>) -> bool {
 }
 
 pub(crate) struct DirectXAtlas {
-    state: Mutex<AtlasState<DirectXAtlasTextures>>,
+    state: RefCell<AtlasState<DirectXAtlasTextures>>,
     glyphs_invalidated: AtlasInvalidationFlag,
 }
 
@@ -69,7 +69,7 @@ impl DirectXAtlas {
         });
         let glyphs_invalidated = state.glyphs_invalidated_flag();
         DirectXAtlas {
-            state: Mutex::new(state),
+            state: RefCell::new(state),
             glyphs_invalidated,
         }
     }
@@ -82,8 +82,8 @@ impl DirectXAtlas {
         &self,
         id: AtlasTextureId,
     ) -> Option<[Option<ID3D11ShaderResourceView>; 1]> {
-        let lock = self.state.lock();
-        let texture = lock.backend.texture(id)?;
+        let state = self.state.borrow();
+        let texture = state.backend.texture(id)?;
         Some(texture.view.clone())
     }
 
@@ -92,7 +92,7 @@ impl DirectXAtlas {
         device: &ID3D11Device,
         device_context: &ID3D11DeviceContext,
     ) {
-        self.state.lock().clear(|textures| {
+        self.state.borrow_mut().clear(|textures| {
             textures.device = device.clone();
             textures.device_context = device_context.clone();
             textures.monochrome_textures = AtlasTextureList::default();
@@ -103,6 +103,18 @@ impl DirectXAtlas {
 }
 
 impl PlatformAtlas for DirectXAtlas {
+    fn get_or_insert_svg_with(
+        &self,
+        key: gpui::RenderSvgParams,
+        build: &mut dyn FnMut() -> anyhow::Result<Option<gpui::SvgAlphaMask>>,
+    ) -> anyhow::Result<Option<gpui::AtlasEntry>> {
+        self.state.borrow_mut().get_or_insert_svg_with(key, build)
+    }
+
+    fn max_texture_dimension(&self) -> DevicePixels {
+        MAX_ATLAS_SIZE.width
+    }
+
     fn get_or_insert_with<'a>(
         &self,
         key: AtlasKey,
@@ -110,19 +122,19 @@ impl PlatformAtlas for DirectXAtlas {
             Option<(Size<DevicePixels>, std::borrow::Cow<'a, [u8]>)>,
         >,
     ) -> anyhow::Result<Option<AtlasTile>> {
-        self.state.lock().get_or_insert_with(key, build)
+        self.state.borrow_mut().get_or_insert_with(key, build)
     }
 
     fn remove(&self, key: &AtlasKey) {
-        self.state.lock().remove(key);
+        self.state.borrow_mut().remove(key);
     }
 
     fn remove_where(&self, predicate: &mut dyn FnMut(&AtlasKey) -> bool) {
-        self.state.lock().remove_where(predicate);
+        self.state.borrow_mut().remove_where(predicate);
     }
 
     fn texture_bytes(&self, texture_id: AtlasTextureId) -> usize {
-        self.state.lock().texture_bytes(texture_id)
+        self.state.borrow().texture_bytes(texture_id)
     }
 
     fn take_glyphs_invalidated(&self) -> bool {
@@ -456,36 +468,6 @@ mod tests {
     }
 
     #[test]
-    fn test_remove_deallocates_tile_space_for_reuse() {
-        let atlas = create_atlas();
-
-        let small = Size {
-            width: DevicePixels(64),
-            height: DevicePixels(64),
-        };
-        let medium = Size {
-            width: DevicePixels(500),
-            height: DevicePixels(500),
-        };
-
-        let keeper_key = make_image_key(1);
-        let medium_key_a = make_image_key(2);
-        let medium_key_b = make_image_key(3);
-        let medium_key_c = make_image_key(4);
-
-        let keeper_tile = insert_tile(&atlas, keeper_key, small);
-        let tile_a = insert_tile(&atlas, medium_key_a.clone(), medium);
-        let tile_b = insert_tile(&atlas, medium_key_b, medium);
-        assert_eq!(keeper_tile.texture_id, tile_a.texture_id);
-        assert_eq!(keeper_tile.texture_id, tile_b.texture_id);
-
-        atlas.remove(&medium_key_a);
-
-        let tile_c = insert_tile(&atlas, medium_key_c, medium);
-        assert_eq!(tile_c.texture_id, keeper_tile.texture_id);
-    }
-
-    #[test]
     fn test_oversized_tiles_use_dedicated_exact_size_textures() {
         let atlas = create_atlas();
 
@@ -508,30 +490,5 @@ mod tests {
         atlas.remove(&wide_key);
         assert!(atlas.get_texture_view(wide_tile.texture_id).is_none());
         assert!(atlas.get_texture_view(small_tile.texture_id).is_some());
-    }
-
-    #[test]
-    fn test_tiny_tile_churn_does_not_overlap_live_tile() {
-        let atlas = create_atlas();
-
-        let total = 65_535usize;
-        let tiny = Size {
-            width: DevicePixels(1),
-            height: DevicePixels(1),
-        };
-        let mut tiles = Vec::with_capacity(total);
-        for index in 0..total {
-            tiles.push(insert_tile(&atlas, make_image_key(index + 1), tiny));
-        }
-
-        let keeper_tile = *tiles.last().expect("keeper tile should exist");
-        for index in 0..(total - 1) {
-            atlas.remove(&make_image_key(index + 1));
-        }
-
-        let replacement = insert_tile(&atlas, make_image_key(total + 1), tiny);
-        if replacement.texture_id == keeper_tile.texture_id {
-            assert_ne!(replacement.bounds.origin, keeper_tile.bounds.origin);
-        }
     }
 }

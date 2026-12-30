@@ -1,5 +1,6 @@
 use std::{
     cell::RefCell,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{
         Arc,
@@ -13,21 +14,32 @@ use futures::{
     future::{Either, select},
     lock::Mutex,
 };
-use gpui::ForegroundExecutor;
+use gpui::{ForegroundExecutor, PathPromptOptions, PromptButton, PromptLevel};
 use gpui_util::ResultExt;
 use windows::{
     Win32::{
         Foundation::*,
         System::{Com::*, Threading::GetCurrentThreadId},
         UI::{
-            Controls::{TASKDIALOG_NOTIFICATIONS, TDN_BUTTON_CLICKED},
+            Controls::{
+                TASKDIALOG_BUTTON, TASKDIALOG_NOTIFICATIONS, TASKDIALOGCONFIG, TD_ERROR_ICON,
+                TD_INFORMATION_ICON, TD_WARNING_ICON, TDF_ALLOW_DIALOG_CANCELLATION,
+                TDF_SIZE_TO_CONTENT, TDN_BUTTON_CLICKED, TaskDialogIndirect,
+            },
+            Shell::{
+                Common::COMDLG_FILTERSPEC, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST,
+                FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog,
+                IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, SHELLFLAGSTATE,
+                SHGetSettings, SIGDN_FILESYSPATH, SSF_SHOWEXTENSIONS,
+            },
             WindowsAndMessaging::*,
         },
     },
-    core::{BOOL, HRESULT, w},
+    core::{BOOL, HRESULT, HSTRING, PCWSTR, w},
 };
 
-use crate::{ComApartment, SafeHwnd};
+use crate::util::ComApartment;
+use crate::wrapper::SafeHwnd;
 
 pub(crate) struct DialogOwner {
     hwnd: HWND,
@@ -42,6 +54,37 @@ impl DialogOwner {
             closed: Arc::new(AtomicBool::new(false)),
             serialization: Mutex::new(()),
         })
+    }
+
+    pub(crate) fn prompt(
+        self: &Rc<Self>,
+        executor: &ForegroundExecutor,
+        level: PromptLevel,
+        msg: &str,
+        detail: Option<&str>,
+        answers: &[PromptButton],
+    ) -> oneshot::Receiver<usize> {
+        let (mut done_tx, done_rx) = oneshot::channel();
+        let msg = msg.to_string();
+        let detail = detail.map(str::to_owned);
+        let answers = answers.to_vec();
+        let dialog = show_dialog(Some(self.clone()), executor, move |handle| {
+            task_dialog(handle, level, &msg, detail.as_deref(), &answers)
+        });
+        executor
+            .spawn(async move {
+                if let Either::Left((result, _)) = select(dialog, done_tx.cancellation()).await
+                    && let Some(Some(clicked)) = result
+                        .context("native dialog thread stopped")
+                        .and_then(|result| result)
+                        .log_err()
+                {
+                    done_tx.send(clicked).ok();
+                }
+            })
+            .detach();
+
+        done_rx
     }
 
     pub(crate) fn close(&self) {
@@ -94,7 +137,10 @@ pub(crate) fn show_dialog<T: Send + 'static>(
         return receiver;
     }
     let hwnd = owner.as_ref().map(|owner| SafeHwnd::from(owner.hwnd));
-    let scheduler_executor = executor.scheduler_executor();
+    let dedicated = executor
+        .background_executor()
+        .dedicated()
+        .name("windows-native-dialog");
     executor
         .spawn(async move {
             // Let Windows manage enabling and activating the owner. Overlapping
@@ -111,9 +157,7 @@ pub(crate) fn show_dialog<T: Send + 'static>(
                 return;
             }
             let (result_sender, mut result_receiver) = oneshot::channel();
-            scheduler_executor
-                .dedicated()
-                .name("windows-native-dialog")
+            dedicated
                 .spawn({
                     let cancellation = cancellation.clone();
                     move |_| async move {
@@ -178,11 +222,10 @@ impl Drop for CancellationTimer {
 
 unsafe extern "system" fn cancel_dialog(_: HWND, _: u32, _: usize, _: u32) {
     if cancellation_requested() {
+        // SAFETY: `EnumThreadWindows` invokes `close_dialog` synchronously on this thread.
         unsafe {
-            EnumThreadWindows(GetCurrentThreadId(), Some(close_dialog), LPARAM(0))
-                .ok()
-                .log_err();
-        };
+            let _ = EnumThreadWindows(GetCurrentThreadId(), Some(close_dialog), LPARAM(0));
+        }
     }
 }
 
@@ -194,7 +237,234 @@ fn cancellation_requested() -> bool {
     })
 }
 
-pub(crate) unsafe extern "system" fn task_dialog_callback(
+pub(crate) fn prompt_for_paths(
+    owner: Option<Rc<DialogOwner>>,
+    executor: &ForegroundExecutor,
+    options: PathPromptOptions,
+) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+    show_dialog(owner, executor, move |window| {
+        file_open_dialog(options, window)
+    })
+}
+
+pub(crate) fn prompt_for_new_path(
+    owner: Option<Rc<DialogOwner>>,
+    executor: &ForegroundExecutor,
+    directory: &Path,
+    suggested_name: Option<&str>,
+) -> oneshot::Receiver<Result<Option<PathBuf>>> {
+    let directory = directory.to_owned();
+    let suggested_name = suggested_name.map(str::to_owned);
+    show_dialog(owner, executor, move |window| {
+        file_save_dialog(directory, suggested_name, window)
+    })
+}
+
+fn file_open_dialog(options: PathPromptOptions, window: HWND) -> Result<Option<Vec<PathBuf>>> {
+    // SAFETY: show_dialog initialized the dialog thread's COM apartment.
+    let folder_dialog: IFileOpenDialog =
+        unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)? };
+
+    if let Some(directory) = options.starting_directory
+        && directory.read_dir().is_ok()
+    {
+        set_dialog_folder(&folder_dialog, &directory).log_err();
+    }
+
+    let mut dialog_options = FOS_FILEMUSTEXIST;
+    if options.multiple {
+        dialog_options |= FOS_ALLOWMULTISELECT;
+    }
+    if options.directories {
+        dialog_options |= FOS_PICKFOLDERS;
+    }
+
+    // SAFETY: The dialog copies its label and show_dialog keeps the owner alive through Show.
+    unsafe {
+        folder_dialog.SetOptions(dialog_options)?;
+
+        if let Some(prompt) = options.prompt {
+            let prompt: &str = &prompt;
+            folder_dialog.SetOkButtonLabel(&HSTRING::from(prompt))?;
+        }
+
+        if let Err(error) = folder_dialog.Show(Some(window)) {
+            if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
+                return Ok(None);
+            }
+            return Err(error.into());
+        }
+    }
+
+    // SAFETY: Show succeeded and the dialog and results belong to this COM apartment.
+    let (results, file_count) = unsafe {
+        let results = folder_dialog.GetResults()?;
+        let count = results.GetCount()?;
+        (results, count)
+    };
+    if file_count == 0 {
+        return Ok(None);
+    }
+
+    let mut paths = Vec::with_capacity(file_count as usize);
+    for i in 0..file_count {
+        // SAFETY: The index is within the returned array's count.
+        let item = unsafe { results.GetItemAt(i)? };
+        paths.push(shell_item_path(&item)?);
+    }
+
+    Ok(Some(paths))
+}
+
+fn set_dialog_folder(dialog: &IFileDialog, directory: &Path) -> Result<()> {
+    if !directory.as_os_str().is_empty()
+        && let Some(full_path) = directory
+            .canonicalize()
+            .context("failed to canonicalize directory")
+            .log_err()
+    {
+        let full_path = dunce::simplified(&full_path);
+        // SAFETY: The path is null-terminated and lives through the synchronous parsing call.
+        let path_item: IShellItem =
+            unsafe { SHCreateItemFromParsingName(&HSTRING::from(full_path), None)? };
+        // SAFETY: Both COM objects belong to this dialog thread.
+        unsafe {
+            dialog
+                .SetFolder(&path_item)
+                .context("failed to set dialog folder")
+                .log_err()
+        };
+    }
+    Ok(())
+}
+
+fn file_save_dialog(
+    directory: PathBuf,
+    suggested_name: Option<String>,
+    window: HWND,
+) -> Result<Option<PathBuf>> {
+    // SAFETY: show_dialog initialized the dialog thread's COM apartment.
+    let dialog: IFileSaveDialog = unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_ALL)? };
+    set_dialog_folder(&dialog, &directory)?;
+
+    if let Some(suggested_name) = suggested_name {
+        // SAFETY: SetFileName and SetDefaultExtension copy the supplied null-terminated strings.
+        unsafe {
+            dialog
+                .SetFileName(&HSTRING::from(&suggested_name))
+                .context("failed to set file name")
+                .log_err();
+            // Only set a default extension when Windows hides extensions; when they are
+            // shown, typing "Makefile" over "a.rs" must stay "Makefile".
+            if let Some(extension) = hidden_extension(&suggested_name) {
+                dialog
+                    .SetDefaultExtension(&HSTRING::from(extension))
+                    .context("failed to set default extension")
+                    .log_err();
+            }
+        }
+    }
+
+    let filters = [COMDLG_FILTERSPEC {
+        pszName: w!("All files"),
+        pszSpec: w!("*.*"),
+    }];
+    // SAFETY: The filters and owner live through Show. GetResult follows a successful Show.
+    let item = unsafe {
+        dialog.SetFileTypes(&filters)?;
+        if let Err(error) = dialog.Show(Some(window)) {
+            if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
+                return Ok(None);
+            }
+            return Err(error.into());
+        }
+        dialog.GetResult()?
+    };
+    shell_item_path(&item).map(Some)
+}
+
+fn hidden_extension(suggested_name: &str) -> Option<&str> {
+    let extension = Path::new(suggested_name).extension()?.to_str()?;
+    if extension.is_empty() || extension.contains('\0') {
+        return None;
+    }
+    let mut state = SHELLFLAGSTATE::default();
+    // SAFETY: `state` is a valid out-parameter for `SHGetSettings`.
+    unsafe { SHGetSettings(&mut state, SSF_SHOWEXTENSIONS.0) };
+    // The mask is also the bit of `fShowExtensions` in the state.
+    let shows_extensions = (state._bitfield & SSF_SHOWEXTENSIONS.0 as i32) != 0;
+    (!shows_extensions).then_some(extension)
+}
+
+fn shell_item_path(item: &IShellItem) -> Result<PathBuf> {
+    // SAFETY: The item belongs to the calling dialog thread's COM apartment.
+    let path = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH)? };
+    anyhow::ensure!(!path.is_null(), "Shell item has no file system path");
+    // SAFETY: GetDisplayName returns a null-terminated string allocated by the COM task allocator.
+    // Copy it before releasing it, including when UTF-16 conversion fails.
+    unsafe {
+        let result = path.to_string();
+        CoTaskMemFree(Some(path.0.cast()));
+        Ok(PathBuf::from(result?))
+    }
+}
+
+fn task_dialog(
+    owner: HWND,
+    level: PromptLevel,
+    message: &str,
+    detail: Option<&str>,
+    answers: &[PromptButton],
+) -> Result<Option<usize>> {
+    let (title, icon) = match level {
+        PromptLevel::Info => (w!("Info"), TD_INFORMATION_ICON),
+        PromptLevel::Warning => (w!("Warning"), TD_WARNING_ICON),
+        PromptLevel::Critical => (w!("Critical"), TD_ERROR_ICON),
+    };
+    let message = HSTRING::from(message);
+    let detail = detail.map(HSTRING::from);
+    let mut labels = Vec::with_capacity(answers.len());
+    let mut buttons = Vec::with_capacity(answers.len());
+    for (index, answer) in answers.iter().enumerate() {
+        let label = HSTRING::from(answer.label().as_ref());
+        let id = match answer {
+            PromptButton::Ok(_) => IDOK.0,
+            PromptButton::Cancel(_) => IDCANCEL.0,
+            // Win32 reserves low positive IDs for standard buttons.
+            PromptButton::Other(_) => -(index as i32) - 1,
+        };
+        buttons.push(TASKDIALOG_BUTTON {
+            nButtonID: id,
+            pszButtonText: PCWSTR::from_raw(label.as_ptr()),
+        });
+        labels.push(label);
+    }
+    let mut config = TASKDIALOGCONFIG {
+        cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as _,
+        hwndParent: owner,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT,
+        pszWindowTitle: title,
+        pszMainInstruction: PCWSTR::from_raw(message.as_ptr()),
+        cButtons: buttons.len() as _,
+        pButtons: buttons.as_ptr(),
+        pfCallback: Some(task_dialog_callback),
+        lpCallbackData: answers.iter().any(PromptButton::is_cancel) as isize,
+        ..Default::default()
+    };
+    config.Anonymous1.pszMainIcon = icon;
+    if let Some(detail) = &detail {
+        config.pszContent = PCWSTR::from_raw(detail.as_ptr());
+    }
+    let mut clicked = 0;
+    // SAFETY: The owner, strings, labels and button array outlive the synchronous modal call.
+    unsafe { TaskDialogIndirect(&config, Some(&mut clicked), None, None) }
+        .context("unable to create task dialog")?;
+    Ok(buttons
+        .iter()
+        .position(|button| button.nButtonID == clicked))
+}
+
+unsafe extern "system" fn task_dialog_callback(
     _: HWND,
     notification: TASKDIALOG_NOTIFICATIONS,
     button: WPARAM,
@@ -319,5 +589,25 @@ mod tests {
         assert!(!cancellation.is_requested());
         cancellation.requested.store(true, Ordering::Release);
         assert!(cancellation.is_requested());
+    }
+
+    #[test]
+    fn hidden_extension_follows_shell_setting_and_ignores_missing_extensions() {
+        let mut state = SHELLFLAGSTATE::default();
+        // SAFETY: `state` is a valid out-parameter for `SHGetSettings`.
+        unsafe { SHGetSettings(&mut state, SSF_SHOWEXTENSIONS.0) };
+        let shows_extensions = (state._bitfield & SSF_SHOWEXTENSIONS.0 as i32) != 0;
+
+        assert_eq!(
+            hidden_extension("note.txt"),
+            (!shows_extensions).then_some("txt")
+        );
+        assert_eq!(
+            hidden_extension("foo.bar.rs"),
+            (!shows_extensions).then_some("rs")
+        );
+        for name in ["", "Makefile", ".gitignore", "note.", "dir.d\\Makefile"] {
+            assert_eq!(hidden_extension(name), None, "for {name:?}");
+        }
     }
 }

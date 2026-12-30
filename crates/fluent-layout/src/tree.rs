@@ -1094,10 +1094,10 @@ mod keyboard_tests {
             move |_, _| Host(log)
         });
         vcx.update(|_, app| fluent_primitives::install_focus_keybindings(app));
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         vcx.update(|window, app| window.focus_next(app));
-        vcx.run_until_parked();
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.run_until_parked_with_frame();
+        vcx.update(|window, app| window.draw(app));
         vcx.type_keys("enter");
         assert_eq!(log.borrow().as_slice(), ["b"]);
     }
@@ -1129,17 +1129,17 @@ mod keyboard_tests {
             selected: "n0".into(),
         });
         vcx.update(|_, app| fluent_primitives::install_focus_keybindings(app));
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         vcx.update(|window, app| window.focus_next(app));
-        vcx.run_until_parked();
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.run_until_parked_with_frame();
+        vcx.update(|window, app| window.draw(app));
         for _ in 0..3 {
-            vcx.run_until_parked();
-            vcx.update(|window, app| window.draw(app).clear(app));
+            vcx.run_until_parked_with_frame();
+            vcx.update(|window, app| window.draw(app));
         }
         for _ in 0..40 {
             vcx.type_keys("down");
-            vcx.update(|window, app| window.draw(app).clear(app));
+            vcx.update(|window, app| window.draw(app));
         }
         assert_eq!(host.read_with(vcx, |h, _| h.selected.clone()), "n40");
         let snapshot = vcx.accessibility_snapshot();
@@ -1322,7 +1322,7 @@ mod focus_tests {
         assert_eq!(outer_ring_quads(cx), 1, "first Tab ring on one tree only");
         let first = ring_bounds(cx);
         cx.type_keys("tab");
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         assert_eq!(outer_ring_quads(cx), 1, "second tree is its own Tab stop");
         assert_ne!(first, ring_bounds(cx), "the ring moved to the other tree");
     }
@@ -1367,7 +1367,7 @@ mod density_tests {
             });
             host.update(cx, |_, cx| cx.notify());
         }
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let b = cx.selector_bounds("tree-item-0").expect("row painted");
         f32::from(b.size.height)
     }
@@ -1401,7 +1401,7 @@ mod density_tests {
             });
             host.update(cx, |_, cx| cx.notify());
         }
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let icon = cx.selector_bounds("tree-item-0-icon").expect("icon");
         let label = cx.selector_bounds("tree-item-0-label").expect("label");
         f32::from(label.origin.x - icon.right())
@@ -1482,7 +1482,7 @@ mod chevron_tests {
             h.reversed = true;
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(latest("a"), Some(0), "moving rows is not an expand");
         assert_eq!(latest("b"), Some(0), "moving rows is not an expand");
 
@@ -1490,12 +1490,12 @@ mod chevron_tests {
             h.a_open = true;
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(latest("a"), Some(1), "expanding turns that chevron");
         assert_eq!(latest("b"), Some(0), "the other chevron stays put");
 
         host.update(cx, |_, cx| cx.notify());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(latest("a"), Some(1), "a redraw does not replay it");
     }
 }
@@ -1534,7 +1534,7 @@ mod sizing_tests {
             }
         }
         let (_, vcx) = open_fluent_test_window(cx, |_, _| AutoHost);
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let auto = vcx.selector_bounds("auto-tree").expect("auto tree painted");
         let scroll = vcx
             .selector_bounds("scroll-tree")
@@ -1569,7 +1569,7 @@ mod sizing_tests {
             }
         }
         let (host, vcx) = open_fluent_test_window(cx, |_, _| BoundedHost { selected: 0 });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let bounds = vcx
             .selector_bounds("bounded-tree")
             .expect("bounded tree painted");
@@ -1585,7 +1585,7 @@ mod sizing_tests {
             h.selected = 24;
             cx.notify();
         });
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         let snap = vcx.accessibility_snapshot();
         assert!(
             snap.iter().any(|l| l.contains("Row 24")),

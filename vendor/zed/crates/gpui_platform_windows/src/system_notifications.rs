@@ -28,7 +28,7 @@ use windows::UI::Notifications::{
 use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::core::{IInspectable, Interface as _, h};
 
-use crate::ComApartment;
+use crate::util::ComApartment;
 
 type ResponseCallback = Rc<RefCell<Option<Box<dyn FnMut(SystemNotificationResponse)>>>>;
 
@@ -108,7 +108,6 @@ impl SystemNotificationState {
             };
             // The task ends once this state drops its command sender.
             self.background_executor
-                .scheduler_executor()
                 .dedicated()
                 .name("system-notifications")
                 .spawn(move |_| toasts.run(pending_commands))

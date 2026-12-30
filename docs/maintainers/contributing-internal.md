@@ -75,13 +75,13 @@ Workers do not create git branches, push, open pull requests or poll CI.
 
 | Item | What it is |
 |---|---|
-| `vendor/zed/crates/*` | The Zed crate closure GPUI needs (`gpui`, `gpui_platform`, `gpui_linux`, `gpui_windows`, `sum_tree`, `collections`, `util`, `refineable`, `scheduler`, `http_client`, `macros`, `shared_string`, ...), filtered from Zed `main`. |
+| `vendor/zed/crates/*` | GPUI and its dependencies filtered from [zed-industries/gpui](https://github.com/zed-industries/gpui). |
 | graft line `zed-vendor` | Pristine copy of that closure. Only the vendor script's output lands on it. |
 | line `backlog-1` / `main` | `zed-vendor` merged in (`g line merge zed-vendor --into backlog-1`), plus the patch series and the `fluent-*` crates. |
 | `vendor/zed/UPSTREAM.md` | Zed commit, date and crate list of the current snapshot. |
 | `vendor/zed/PATCHES.md` | Every local patch: name, Cargo feature, upstream files it touches, upstream PR if any. |
 
-The vendor script is `scripts/vendor-zed.py <rev> --zed <zed checkout>`
+The vendor script is `scripts/vendor-zed.py <rev> --gpui <gpui-checkout>`
 (`--dry-run` lists the closure). It vendors Windows and Linux only: the
 `gpui_macos`, `gpui_apple` and `gpui_web` crates are left out.
 The first snapshot is in `vendor/zed` (its zed commit is in `vendor/zed/UPSTREAM.md`),
@@ -117,18 +117,28 @@ edited by hand.
 
 ## 4. Monthly upstream pull
 
-The pull is a standing, dated Vogt work item with an owner ("Upstream pull
-YYYY-MM"). It is never folded into feature work. Steps:
+Create a dedicated backlog item named `Upstream pull YYYY-MM`. Record the
+owner, previous SHA, proposed SHA, commit count, elapsed time, conflicts,
+resolutions and validation evidence. Keep the pull separate from features.
 
-1. **Refresh `zed-vendor`** at a new Zed `main` commit with
-   `scripts/vendor-zed.py <rev>`. Record the commit, date and crate list in
+Start with the source and commit in `vendor/zed/UPSTREAM.md`. Run
+`python3 scripts/vendor-zed.py <rev> --gpui <gpui-checkout> --dry-run`
+and compare the closure. Generate both pristine snapshots with distinct
+empty `--out` directories outside the working copy. Preserve the working
+line's patch list and compare its changes with the old pristine snapshot.
+
+1. **Refresh `zed-vendor`** at a new `zed-industries/gpui` main commit with
+   `scripts/vendor-zed.py <rev> --gpui <gpui-checkout>`. Record the commit, date and crate list in
    `vendor/zed/UPSTREAM.md`.
 2. **Merge `zed-vendor` into `backlog-1`** (`g line merge zed-vendor --into backlog-1`) **and re-apply the patch series**, patch
    by patch. A patch that no longer applies cleanly is rewritten, never
    force-merged. Update `PATCHES.md`.
-3. **Build on Windows and Linux.** Run the GPUI examples, the fork's
-   validation examples `video_frame` and `backdrop_blur`, and the
-   fluent-gpui gallery.
+3. **Build on Windows and Linux.** Compare the passing and ignored tests
+   before and after the update. Run the workspace gates in §5. Launch
+   `cargo run --locked -p gallery -- --page media` on DirectX, X11 and
+   Wayland. Check the gradient and terminal text before and after resizing.
+   Record the adapter, backend and screenshots. Cross-compilation alone
+   cannot test the Windows shaders.
 4. **Licences.** `cargo deny check licenses bans` (the CI `deny` job) with the
    `deny.toml` allow-list (Apache-2.0, MIT, BSD, ISC, Zlib, Unicode and other
    permissive licences) and **no GPL, LGPL or AGPL exception**. MPL-2.0 is not
@@ -143,11 +153,11 @@ YYYY-MM"). It is never folded into feature work. Steps:
    result in `CHANGELOG.md`.
 5. **API change notes**: public renames, trait changes, dependency bumps
    (Taffy and similar), in `CHANGELOG.md`.
-6. **Tag** (§7) and open the follow-on items for consuming apps with the
-   change notes.
-7. **Accessibility smoke test**: dump the gallery's AccessKit tree and
-   compare it with the previous tag's dump (roles and names, not bounds).
-   Record differences on the pull item.
+6. **Accessibility smoke test.** Compare the gallery's AccessKit roles
+   and names with the previous tag. Record differences on the pull item.
+7. **Delivery.** Record the merged batch PR and CI results. Follow §7 for
+   approved releases and notify consuming projects of API changes.
+   A rehearsal stops before tagging.
 
 Between pulls, an upstream bug fix may be cherry-picked as its own patch
 release. Two missed pulls in a row, or a pull that takes more than two
@@ -155,9 +165,10 @@ weeks, trigger the operator's review of the whole plan.
 
 The pull lands through graft like any change (§1), in a batch of its own.
 
-**Not yet built:** the pull tooling (WI-1422).
-The first pull is rehearsed in WI-2726 from this document alone; gaps found
-there are fixed here.
+The December 2026 rehearsal compared `293585266351` with `d5a7fa7a2247`
+(365 commits, 15 crates). The Windows event handler moved to
+`window/events.rs`. Match renamed files before replaying the patches.
+The generated snapshot alone excludes local video and accessibility changes.
 
 ---
 
@@ -177,9 +188,10 @@ Where they run:
 - **Workers** run the subset for the crates they touched
   (`-p <crate>` instead of `--workspace`), with `CARGO_BUILD_JOBS` capped on
   shared hosts.
-- **CI** runs the workspace on Windows and Linux. The `test` job is a matrix
-  (`ubuntu-latest`, `windows-latest`); the `ci` summary job needs `test`,
-  `layering`, `deny` and `zed-rev` and is the one required check. No macOS.
+- **CI** checks Windows GNU targets with Clippy on Linux and runs Linux
+  tests on pull requests. Merge groups, main and manual runs also run native
+  Windows tests. The required `ci` summary includes `test`, `windows-cross`,
+  `examples-and-docs`, `layering`, `deny` and `zed-rev`.
 - **Merge queue only:** the `Screenshots (Xvfb)` workflow
   (`.github/workflows/screenshots.yml`) runs on `merge_group` and
   `workflow_dispatch`, never on pull requests. It is not required and `ci`

@@ -1,0 +1,7 @@
+error: Derive must have a #[window] attribute to detect the &mut Window field
+ --> tests/ui/fail/derive_window_context_missing_window.rs:1:10
+  |
+1 | #[derive(gpui::WindowContext)]
+  |          ^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the derive macro `gpui::WindowContext` (in Nightly builds, run with -Z macro-backtrace for more info)

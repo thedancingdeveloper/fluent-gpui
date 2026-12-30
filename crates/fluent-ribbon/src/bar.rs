@@ -1144,12 +1144,12 @@ mod tests {
                 app,
             );
         });
-        cx.run_until_parked();
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.run_until_parked_with_frame();
+        cx.update(|window, app| window.draw(app));
     }
 
     fn outer_ring_quads(cx: &mut gpui::VisualTestContext) -> usize {
-        cx.update(|window, app| window.draw(app).clear(app));
+        cx.update(|window, app| window.draw(app));
         cx.update(|window, app| {
             let outer = app.theme().colors.stroke_focus_outer;
             let mut rings: Vec<String> = window
@@ -1170,7 +1170,7 @@ mod tests {
     ) -> (gpui::Entity<RibbonBar>, &mut gpui::VisualTestContext) {
         let (bar, vcx) = open_fluent_test_window(cx, move |_, cx| build(cx, hits));
         vcx.update(|_, app| fluent_primitives::install_focus_keybindings(app));
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         (bar, vcx)
     }
 
@@ -1210,7 +1210,7 @@ mod tests {
         press(vcx, "tab");
         assert_eq!(outer_ring_quads(vcx), base + 1, "command button ring");
         vcx.click_selector("ribbon-item-0-0");
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         assert_eq!(outer_ring_quads(vcx), base, "mouse focus draws no ring");
     }
 
@@ -1239,7 +1239,7 @@ mod tests {
             }
         });
         vcx.update(|_, app| fluent_primitives::install_focus_keybindings(app));
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         let base = outer_ring_quads(vcx);
         vcx.update(|window, app| window.focus_next(app)); // tab strip
         press(vcx, "tab"); // collapse button
@@ -1310,9 +1310,9 @@ mod tests {
             "first render is static"
         );
 
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         vcx.update(|_, app| bar.update(app, |_, cx| cx.notify()));
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         assert_eq!(
             latest("rib-tab-underline-0"),
             Some(0),
@@ -1333,7 +1333,7 @@ mod tests {
         );
 
         vcx.update(|_, app| bar.update(app, |_, cx| cx.notify()));
-        vcx.run_until_parked();
+        vcx.run_until_parked_with_frame();
         assert_eq!(
             latest("rib-tab-underline-1"),
             Some(1),
@@ -1408,7 +1408,7 @@ mod tests {
             let build = &build;
             RibbonBar::new(cx).tab("Home", |t| t.group("G", |g| g.stack(build)))
         });
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         let button = vcx.selector_bounds(selector).expect("button");
         let icon = vcx.selector_bounds(icon_selector).expect("icon");
         let label = vcx.selector_bounds(label_selector).expect("label");
@@ -1454,7 +1454,7 @@ mod tests {
                 })
             })
         });
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         for (icon, label) in [
             ("ribbon-item-0-0-0-icon", "ribbon-item-0-0-0-label"),
             ("ribbon-item-0-0-1-icon", "ribbon-item-0-0-1-label"),
@@ -1473,7 +1473,7 @@ mod tests {
                 t.group("G", |g| g.button("Hi", "icons/none.svg", |_, _, _| {}))
             })
         });
-        vcx.update(|window, app| window.draw(app).clear(app));
+        vcx.update(|window, app| window.draw(app));
         let tab = vcx.selector_bounds("ribbon-tab-0").expect("tab");
         assert_eq!(f32::from(tab.size.height), 32.0, "ribbon tab height");
     }

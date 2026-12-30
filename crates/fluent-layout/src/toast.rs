@@ -305,11 +305,11 @@ mod tests {
         let cx = host(cx);
         cx.update(|_, cx| ToastStack::push(Toast::new("a", "hi"), cx));
         assert_eq!(ids(cx), ["a"]);
-        cx.executor().advance_clock(Duration::from_secs(4));
-        cx.run_until_parked();
+        cx.advance_clock(Duration::from_secs(4));
+        cx.run_until_parked_with_frame();
         assert_eq!(ids(cx), ["a"], "still shown before the 5s default");
-        cx.executor().advance_clock(Duration::from_secs(2));
-        cx.run_until_parked();
+        cx.advance_clock(Duration::from_secs(2));
+        cx.run_until_parked_with_frame();
         assert!(ids(cx).is_empty());
     }
 
@@ -317,8 +317,8 @@ mod tests {
     fn persistent_toast_never_auto_dismisses(cx: &mut TestAppContext) {
         let cx = host(cx);
         cx.update(|_, cx| ToastStack::push(Toast::new("p", "hi").persistent(), cx));
-        cx.executor().advance_clock(Duration::from_secs(3600));
-        cx.run_until_parked();
+        cx.advance_clock(Duration::from_secs(3600));
+        cx.run_until_parked_with_frame();
         assert_eq!(ids(cx), ["p"]);
     }
 
@@ -329,8 +329,8 @@ mod tests {
             ToastStack::push(Toast::new("short", "x").timeout(Duration::from_secs(1)), cx);
             ToastStack::push(Toast::new("long", "y").timeout(Duration::from_secs(10)), cx);
         });
-        cx.executor().advance_clock(Duration::from_secs(2));
-        cx.run_until_parked();
+        cx.advance_clock(Duration::from_secs(2));
+        cx.run_until_parked_with_frame();
         assert_eq!(ids(cx), ["long"]);
     }
 

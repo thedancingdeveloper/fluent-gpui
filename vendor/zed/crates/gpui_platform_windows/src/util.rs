@@ -1,4 +1,4 @@
-use std::{marker::PhantomData, sync::OnceLock};
+use std::marker::PhantomData;
 
 use gpui_util::ResultExt;
 use windows::{
@@ -18,7 +18,6 @@ use windows::{
     core::BOOL,
 };
 
-use crate::*;
 use gpui::*;
 
 pub(crate) trait HiLoWord {
@@ -93,65 +92,69 @@ pub(crate) unsafe fn set_window_long(
     }
 }
 
-pub(crate) fn windows_credentials_target_name(url: &str) -> String {
-    format!("zed:url={}", url)
-}
-
-pub(crate) fn load_cursor(style: CursorStyle) -> Option<HCURSOR> {
-    static ARROW: OnceLock<SafeCursor> = OnceLock::new();
-    static IBEAM: OnceLock<SafeCursor> = OnceLock::new();
-    static CROSS: OnceLock<SafeCursor> = OnceLock::new();
-    static HAND: OnceLock<SafeCursor> = OnceLock::new();
-    static SIZEWE: OnceLock<SafeCursor> = OnceLock::new();
-    static SIZENS: OnceLock<SafeCursor> = OnceLock::new();
-    static SIZENWSE: OnceLock<SafeCursor> = OnceLock::new();
-    static SIZENESW: OnceLock<SafeCursor> = OnceLock::new();
-    static NO: OnceLock<SafeCursor> = OnceLock::new();
-    let (lock, name) = match style {
-        CursorStyle::IBeam | CursorStyle::IBeamCursorForVerticalLayout => (&IBEAM, IDC_IBEAM),
-        CursorStyle::Crosshair => (&CROSS, IDC_CROSS),
-        CursorStyle::PointingHand | CursorStyle::DragLink => (&HAND, IDC_HAND),
+pub(crate) fn load_cursor(style: CursorStyle) -> windows::core::Result<HCURSOR> {
+    let name = match style {
+        CursorStyle::Arrow
+        | CursorStyle::ClosedHand
+        | CursorStyle::OpenHand
+        | CursorStyle::DragCopy
+        | CursorStyle::ContextualMenu => IDC_ARROW,
+        CursorStyle::IBeam | CursorStyle::IBeamCursorForVerticalLayout => IDC_IBEAM,
+        CursorStyle::Crosshair => IDC_CROSS,
+        CursorStyle::PointingHand | CursorStyle::DragLink => IDC_HAND,
         CursorStyle::ResizeLeft
         | CursorStyle::ResizeRight
         | CursorStyle::ResizeLeftRight
-        | CursorStyle::ResizeColumn => (&SIZEWE, IDC_SIZEWE),
+        | CursorStyle::ResizeColumn => IDC_SIZEWE,
         CursorStyle::ResizeUp
         | CursorStyle::ResizeDown
         | CursorStyle::ResizeUpDown
-        | CursorStyle::ResizeRow => (&SIZENS, IDC_SIZENS),
-        CursorStyle::ResizeUpLeftDownRight => (&SIZENWSE, IDC_SIZENWSE),
-        CursorStyle::ResizeUpRightDownLeft => (&SIZENESW, IDC_SIZENESW),
-        CursorStyle::OperationNotAllowed => (&NO, IDC_NO),
-        _ => (&ARROW, IDC_ARROW),
+        | CursorStyle::ResizeRow => IDC_SIZENS,
+        CursorStyle::ResizeUpLeftDownRight => IDC_SIZENWSE,
+        CursorStyle::ResizeUpRightDownLeft => IDC_SIZENESW,
+        CursorStyle::OperationNotAllowed => IDC_NO,
     };
-    Some(
-        *(*lock.get_or_init(|| {
-            HCURSOR(
-                unsafe { LoadImageW(None, name, IMAGE_CURSOR, 0, 0, LR_DEFAULTSIZE | LR_SHARED) }
-                    .log_err()
-                    .unwrap_or_default()
-                    .0,
-            )
-            .into()
-        })),
-    )
+    // SAFETY: All names are predefined system cursors. Windows owns the shared handle.
+    unsafe { LoadCursorW(None, name) }
 }
 
-/// This function is used to configure the dark mode for the window built-in title bar.
-pub(crate) fn configure_dwm_dark_mode(hwnd: HWND, appearance: WindowAppearance) {
-    let dark_mode_enabled: BOOL = match appearance {
-        WindowAppearance::Dark | WindowAppearance::VibrantDark => true.into(),
-        WindowAppearance::Light | WindowAppearance::VibrantLight => false.into(),
+/// Configures dark mode for the built-in title bar.
+pub(crate) fn configure_dwm_dark_mode(
+    hwnd: HWND,
+    appearance: WindowAppearance,
+    windows_build_number: u32,
+) {
+    apply_dark_mode(windows_build_number, appearance, |attribute, enabled| {
+        // SAFETY: DWM reads one BOOL for the duration of the call.
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                attribute,
+                (&raw const enabled).cast(),
+                std::mem::size_of_val(&enabled) as u32,
+            )
+            .log_err();
+        }
+    });
+}
+
+/// Windows 10 introduced the dark frame in 1809 and renumbered its attribute in 20H1.
+fn apply_dark_mode(
+    windows_build_number: u32,
+    appearance: WindowAppearance,
+    set_attribute: impl FnOnce(DWMWINDOWATTRIBUTE, BOOL),
+) {
+    let attribute = match windows_build_number {
+        18985.. => DWMWA_USE_IMMERSIVE_DARK_MODE,
+        // `DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1`, which the windows crate doesn't define.
+        17763..18985 => DWMWINDOWATTRIBUTE(19),
+        _ => return,
     };
-    unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            &dark_mode_enabled as *const _ as _,
-            std::mem::size_of::<BOOL>() as u32,
-        )
-        .log_err();
-    }
+    let enabled = match appearance {
+        WindowAppearance::Dark | WindowAppearance::VibrantDark => true,
+        WindowAppearance::Light | WindowAppearance::VibrantLight => false,
+    };
+    set_attribute(attribute, enabled.into());
 }
 
 #[inline]
