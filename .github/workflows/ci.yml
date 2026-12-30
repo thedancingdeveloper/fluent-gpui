@@ -52,7 +52,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
         with:
           components: clippy
-          targets: x86_64-pc-windows-gnu
+      - name: Install Windows target for the workspace toolchain
+        run: rustup target add x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a
       - name: Check Windows targets
         run: cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
